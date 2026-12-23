@@ -176,8 +176,13 @@ essai('faire défiler la partition ou toucher la barre déplace la lecture', { H
 essai('les mains décident du mode', { Hymne: HYMNE }, async a => {
   await a.ouvre('Hymne');
   const mode = () => a.evalue(() => window.etat.mode);
-  assert.equal(await mode(), 'ecoute');
+  assert.equal(await mode(), 'attente', 'les deux mains sont allumées au départ');
+  if (await a.page.locator('#hl').isEnabled()) await a.page.click('#hl');
   await a.page.click('#hr');
+  assert.equal(await mode(), 'ecoute');
+  await a.page.click('#attend');
+  assert.equal(await mode(), 'attente', '« M’attendre » rallume les mains');
+  if (await a.page.locator('#hl').isEnabled()) await a.page.click('#hl');
   assert.equal(await mode(), 'attente');
   await a.demarre();
   assert.equal(await a.texte('info'), 'À toi : mi', 'seule la main droite est attendue');
@@ -186,6 +191,18 @@ essai('les mains décident du mode', { Hymne: HYMNE }, async a => {
   assert.equal(await a.evalue(() => window.etat.marche), null);
   await a.page.click('#hr');
   assert.equal(await mode(), 'ecoute');
+});
+
+essai('on choisit ce que l’on voit', { Hymne: HYMNE }, async a => {
+  await a.ouvre('Hymne');
+  const vu = async () => [await a.page.isVisible('#view'), await a.page.isVisible('#keys')];
+  assert.deepEqual(await vu(), [true, true]);
+  await a.page.click('#pg');
+  assert.deepEqual(await vu(), [true, false]);
+  await a.page.click('#pg');
+  assert.deepEqual(await vu(), [false, true]);
+  await a.page.click('#pg');
+  assert.deepEqual(await vu(), [true, true]);
 });
 
 essai('changer de vitesse ne fait pas sauter la partition', { Hymne: HYMNE }, async a => {

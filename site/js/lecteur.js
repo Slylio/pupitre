@@ -17,6 +17,7 @@ import { brancher, debrancher, quandJoue, source, spectres } from './entrees.js'
 import { acquiert, montreBilan, note, progres } from './resultats.js';
 import { api } from './api.js';
 import { montreBoucle } from './boucle.js';
+import { ouvreEcran, pleinEcran } from './ecran.js';
 
 const AVANCE = 0.3, // s : ce que l'on programme à l'avance
   AVANCE_CACHE = 1.5, // s : idem page masquée, où les minuteries ne passent qu'une fois par seconde
@@ -490,15 +491,21 @@ function choisitMode() {
   if (mode != etat.mode) neuf = true;
   etat.mode = mode;
   for (const h of ['r', 'l']) presse($('h' + h), etat.mains[h]);
-  $('attend').setAttribute('aria-checked', String(reglages.attendre));
-  $('attend').disabled = mode == 'ecoute';
+  $('attend').setAttribute('aria-checked', String(mode == 'attente'));
   if (!etat.marche) ditConsigne();
 }
 export function basculeAttente() {
   arreter();
-  reglages.attendre = !reglages.attendre;
+  if (ecouteSeule()) {
+    // sans main choisie, il n'y a personne à attendre : on les allume
+    etat.mains = { r: true, l: !$('hl').disabled };
+    memoire.ecrire('mains2', { r: true, l: true });
+    reglages.attendre = true;
+    if (etat.pret) allume(attendues(etat.position));
+  } else reglages.attendre = !reglages.attendre;
   gardeReglages();
   choisitMode();
+  if (etat.pret) auRepos();
 }
 
 /** `pourcent` de la vitesse écrite. Pendant le jeu, la note en cours garde sa place. */
@@ -525,7 +532,7 @@ export function choisitVitesse(pourcent) {
 export function basculeMain(h) {
   const jouait = etat.marche;
   etat.mains[h] = !etat.mains[h];
-  memoire.ecrire('mains', etat.mains);
+  memoire.ecrire('mains2', etat.mains);
   const [e] = etat.ecoutes;
   // en pleine attente, changer de main ne fait pas perdre les notes déjà trouvées
   if (jouait == 'attente' && !ecouteSeule() && e) {
@@ -612,6 +619,7 @@ let ouverture = 0,
   chargement = Promise.resolve();
 
 export async function ouvrir(m) {
+  ouvreEcran(); // avant toute attente : le navigateur exige le geste de l'utilisateur
   const o = ++ouverture;
   arreter();
   // tant que la partition n'est pas chargée, rien ne doit toucher à la précédente
@@ -651,6 +659,7 @@ async function affichePartition(m, actuelle) {
   }
   etat.pret = true;
   $('go').disabled = false;
+  etat.mains = { ...memoire.lire('mains2', { r: true, l: true }) };
   // une seule portée : tout est à la main droite
   if ($('hl').disabled) etat.mains.l = false;
   choisitMode();
@@ -674,6 +683,7 @@ export function fermer() {
   else memorise();
   allume([]);
   $('jeu').hidden = true;
+  pleinEcran(false);
   $('bib').hidden = false;
   etat.morceau = null;
   message('');
@@ -689,13 +699,43 @@ export function regrave() {
   nbTrouvees = -1; // remet en vert les notes déjà trouvées
   if (!etat.marche) auRepos();
 }
+const AFFICHAGES = [
+  {
+    nom: 'tout',
+    titre: 'Partition et clavier',
+    trace:
+      '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 13h16M9.500 13v8M14.500 13v8M7.500 8h9"/>',
+  },
+  {
+    nom: 'partition',
+    titre: 'Partition seule',
+    trace: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.500 8h7M8.500 12h7M8.500 16h7"/>',
+  },
+  {
+    nom: 'clavier',
+    titre: 'Clavier seul',
+    trace:
+      '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 6v12M15 6v12M7.500 6v6M16.500 6v6"/>',
+  },
+];
+export function montreAffichage() {
+  const a = AFFICHAGES.find(a => a.nom == etat.affichage) ?? AFFICHAGES[0];
+  $('pg').replaceChildren(icone(a.trace));
+  $('pg').setAttribute('aria-label', 'Affichage : ' + a.titre);
+  $('jeu').classList.toggle('page', a.nom == 'partition');
+  $('jeu').classList.toggle('clavier', a.nom == 'clavier');
+}
 export function changeAffichage() {
-  etat.enPage = !etat.enPage;
-  presse($('pg'), etat.enPage);
-  $('jeu').classList.toggle('page', etat.enPage);
+  const i = AFFICHAGES.findIndex(a => a.nom == etat.affichage);
+  etat.affichage = AFFICHAGES[(i + 1) % AFFICHAGES.length].nom;
+  memoire.ecrire('affichage', etat.affichage);
+  montreAffichage();
+  toast(AFFICHAGES.find(a => a.nom == etat.affichage).titre);
   if (!etat.pret) return;
   arreter();
   $('view').scrollLeft = $('view').scrollTop = 0;
+  dessineClavier();
+  allume(attendues(etat.position));
   partition.graver();
   montreBoucle();
   auRepos();

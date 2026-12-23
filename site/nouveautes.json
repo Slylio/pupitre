@@ -1,4 +1,9 @@
 {
-  "id": "5",
-  "points": ["Corrigé : « Aucune portée trouvée » sur iPad."]
+  "id": "6",
+  "points": [
+    "Le double toucher sur la partition ne zoome plus.",
+    "Sur téléphone, un morceau s'ouvre en plein écran, sans la barre d'adresse.",
+    "Les deux mains sont allumées au départ, avec « M'attendre ».",
+    "Le bouton d'affichage alterne : partition et clavier, partition seule, clavier seul."
+  ]
 }

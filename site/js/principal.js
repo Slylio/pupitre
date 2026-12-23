@@ -89,6 +89,7 @@ new ResizeObserver(() => {
 bibliotheque.quandOuvre(lecteur.ouvrir);
 bibliotheque.prepare();
 lecteur.choisitMode();
+lecteur.montreAffichage();
 lecteur.choisitVitesse(Math.round(etat.vitesse * 100));
 lecteur.dessineBouton();
 

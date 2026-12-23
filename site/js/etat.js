@@ -9,7 +9,10 @@ export const etat = {
   total: 0, // durée en secondes à 100 %
   suspectes: [], // numéros des mesures peut-être mal lues
   pret: false,
-  enPage: false, // partition entière au lieu de la ligne qui défile
+  affichage: memoire.lire('affichage', 'tout'), // 'tout', 'partition' ou 'clavier'
+  get enPage() {
+    return this.affichage == 'partition'; // partition entière au lieu de la ligne qui défile
+  },
   // lecteur.js
   morceau: null,
   position: 0, // étape courante
@@ -20,7 +23,7 @@ export const etat = {
   plage: null, // étapes de la boucle : {s, e, fin}
   ecoutes: [], // notes attendues en ce moment : {d: Ecoute, i, at, limite, res}
   resultats: {}, // étape -> {ok, mains}
-  mains: memoire.lire('mains', { r: false, l: false }), // mains que joue l'élève
+  mains: memoire.lire('mains2', { r: true, l: true }), // mains que joue l'élève
 };
 
 export const reglages = {

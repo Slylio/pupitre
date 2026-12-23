@@ -20,8 +20,15 @@
 [hidden] {
   display: none !important;
 }
-html {
+/* pas de zoom au double toucher ; il faut le dire à chaque élément qui défile */
+:where(*) {
   touch-action: manipulation;
+}
+/* pendant le jeu, deux doigts ne zooment pas non plus : la taille se règle dans les réglages */
+:where(#jeu, #jeu *) {
+  touch-action: pan-x pan-y;
+}
+html {
   -webkit-text-size-adjust: 100%;
 }
 html,
@@ -52,7 +59,6 @@ button {
   cursor: pointer;
   border: 0;
   background: none;
-  touch-action: manipulation;
 }
 button:disabled {
   opacity: 0.4;
@@ -1109,6 +1115,27 @@ input[type='range'] {
   #view {
     min-height: 0;
     height: 44%;
+  }
+}
+/* clavier seul : la partition reste gravée, hors de vue, pour garder la position */
+#jeu.clavier #view {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 200px;
+  visibility: hidden;
+  pointer-events: none;
+}
+#jeu.clavier {
+  position: relative;
+}
+@media (max-height: 520px) {
+  #jeu.clavier #lane {
+    flex: 1;
+    height: auto;
+  }
+  #jeu.clavier #keys {
+    flex: none;
+    height: 46%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
