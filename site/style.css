@@ -1211,3 +1211,15 @@ input[type='range'] {
   margin: 0 auto 12px;
   background: #fff;
 }
+
+#nouv {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+#nouv li + li {
+  margin-top: 8px;
+}
+#version {
+  color: var(--mut);
+}

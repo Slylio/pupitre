@@ -20,7 +20,9 @@
     app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   // Point d'entrée pour stock.js : sait si le convertisseur est là, et rouvre l'écran de téléchargement.
   // Le contrôle a lieu plus bas ; s'il est impossible, on laisse la conversion passer par le réseau.
-  let controle, propose;
+  let controle,
+    propose,
+    enTelechargement = false;
   const verifie = new Promise(ok => (controle = ok));
   window.PUPITRE_INSTALLE = {
     complet: () => verifie.then(v => !v || v()),
@@ -112,8 +114,29 @@
     controle();
     return;
   }
+  // Nouvelle version reçue : on recharge dès que rien n'est en cours.
+  const recharge = async () => {
+    const L = (await navigator.locks?.query())?.held ?? [],
+      occupe =
+        enTelechargement ||
+        API.enCours > 0 ||
+        L.some(v => v.name == 'pupitre-conversion') ||
+        document.getElementById('bib').hidden ||
+        document.querySelector('dialog[open]');
+    if (occupe) setTimeout(recharge, 2000);
+    else location.reload();
+  };
+  if (navigator.serviceWorker.controller)
+    navigator.serviceWorker.addEventListener('controllerchange', recharge, { once: true });
   try {
-    await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    // une appli iPad revient souvent d'arrière-plan sans se relancer : on cherche aussi à ce moment-là
+    let vu = Date.now();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState != 'visible' || Date.now() - vu < 600000) return;
+      vu = Date.now();
+      reg.update().catch(() => {});
+    });
   } catch (e) {
     console.error(e);
     toast("Le mode hors ligne n'a pas pu s'activer. Vérifie ta connexion, puis relance Pupitre.");
@@ -122,6 +145,10 @@
     return;
   }
   await navigator.serviceWorker.ready;
+  caches.keys().then(L => {
+    const v = L.find(n => n.startsWith('pupitre-') && n != 'pupitre-lourd');
+    if (v) document.getElementById('version').textContent = 'Version ' + v.slice(8, 14);
+  });
   if (!navigator.serviceWorker.controller || !crossOriginIsolated) {
     // recharge pour activer le calcul sur plusieurs cœurs ; sans cela tout marche, en plus lent
     let n;
@@ -163,7 +190,8 @@
   const lot = Object.fromEntries(L.map(f => [adresse(f.u), f.h])),
     range = f => adresse(f.u) + '?h=' + f.h;
   let actif = await (await C.match(ACTIF))?.json();
-  const manque = [];
+  const ancienne = actif,
+    manque = [];
   for (const f of L) {
     if (await C.match(range(f))) continue;
     // fichiers reçus par une version plus ancienne, rangés sans empreinte dans l'adresse
@@ -191,34 +219,78 @@
     if (x.slice(0, 12) != f.h) throw Object.assign(Error('empreinte fausse : ' + f.u), { abime: true });
   };
   async function recoit(f, avance) {
-    const r = await fetch(f.u + '?h=' + f.h, { cache: 'no-store' });
+    const coupe = new AbortController();
+    let guet;
+    const patiente = () => {
+      clearTimeout(guet);
+      guet = setTimeout(() => coupe.abort(), 30000); // plus rien ne vient : on n'attend pas sans fin
+    };
+    patiente();
+    const r = await fetch(f.u + '?h=' + f.h, { cache: 'no-store', signal: coupe.signal });
     if (!r.ok) throw Error('fichier ' + f.u + ' introuvable (' + r.status + ')');
     const R = r.body.getReader(),
       P = [];
     for (;;) {
       const { done, value } = await R.read();
       if (done) break;
+      patiente();
       P.push(value);
       avance(value.length);
     }
+    clearTimeout(guet);
     const B = new Blob(P);
     await verifieEmpreinte(f, B);
     const type = r.headers.get('Content-Type') || 'application/octet-stream';
     await C.put(range(f), new Response(B, { headers: { 'X-Empreinte': f.h, 'Content-Type': type } }));
   }
 
-  let enTelechargement = false;
+  // Ce qui change dans la version, dit une seule fois, et jamais à la toute première installation.
+  const annonce = async maj => {
+    try {
+      const N = await (await fetch('nouveautes.json')).json();
+      if (maj && lire('pupitre-nouveautes') != N.id) {
+        // ni pendant un morceau, ni par-dessus une autre fenêtre
+        while (!I.hidden || document.getElementById('bib').hidden || document.querySelector('dialog[open]'))
+          await new Promise(ok => setTimeout(ok, 1000));
+        PUPITRE.boite(
+          'Pupitre est à jour',
+          'Compris',
+          el('ul', { id: 'nouv' }, ...N.points.map(p => el('li', { textContent: p }))),
+        );
+      }
+      ecr('pupitre-nouveautes', N.id);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+  // Petite mise à jour : sans écran ni question. En cas d'échec, l'ancienne version sert encore.
+  const majDiscrete = async () => {
+    enTelechargement = true;
+    try {
+      while (manque.length) {
+        await recoit(manque[0], () => {});
+        manque.shift();
+      }
+      await bascule();
+      annonce(true);
+    } catch (e) {
+      console.error(e);
+    }
+    enTelechargement = false;
+  };
   const telecharge = async () => {
     if (enTelechargement) return;
     enTelechargement = true;
     const b = el('span', { className: 'bar' }, el('i')),
       t = el('p'),
-      h = el('h1', { textContent: 'Préparation de Pupitre' }),
+      h = el('h1', { textContent: actif ? 'Mise à jour de Pupitre' : 'Préparation de Pupitre' }),
       tot = somme(L);
     dit(
       h,
       el('p', {
-        textContent: 'Une seule fois. Garde cet écran ouvert ; ensuite, l’appli marche sans internet.',
+        textContent: actif
+          ? 'Quelques secondes. Tes partitions ne bougent pas.'
+          : 'Une seule fois. Garde cet écran ouvert ; ensuite, l’appli marche sans internet.',
       }),
       b,
       t,
@@ -246,12 +318,11 @@
         });
         manque.shift();
       }
-      if (actif) toast('Mise à jour reçue. Elle servira au prochain lancement.');
-      else {
-        await bascule();
-        toast('Pupitre est prêt.');
-      }
+      const maj = !!actif;
+      await bascule(); // attend la fin d'une conversion en cours
       I.hidden = true;
+      if (!maj) toast('Pupitre est prêt.');
+      annonce(maj);
       API.file();
     } catch (e) {
       console.error(e);
@@ -281,8 +352,11 @@
       el('button', { className: 'b s', textContent: 'Plus tard', onclick: () => (I.hidden = true) }),
     );
   };
-  if (!manque.length && (!actif || L.some(f => actif[adresse(f.u)] != f.h))) await bascule();
+  if (!manque.length && (!actif || L.some(f => actif[adresse(f.u)] != f.h)))
+    await bascule().catch(e => console.error(e));
   controle(() => !!actif);
+  if (!manque.length) annonce(!!ancienne);
+  else if (actif && somme(manque) < 5e6) await majDiscrete();
+  else propose();
   if (actif) API.file(); // l'ancien lot reste utilisable en attendant le nouveau
-  if (manque.length) propose();
 })();

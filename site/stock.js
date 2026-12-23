@@ -169,7 +169,11 @@
   }; // rend la mémoire tout de suite, important sur iPad
 
   // ---------- Conversion ----------
-  let F = null;
+  let F = null,
+    compte = 0; // pages lues par le moteur en cours
+  // Petit appareil : moins de fils, et un moteur neuf à chaque page. Lent, mais la mémoire reste basse.
+  const petit = () => navigator.deviceMemory <= 4 || Math.min(screen.width, screen.height) < 600;
+  let menage = petit();
   async function moteur() {
     if (F) return F;
     const L = await (await fetch('modeles/liste.json')).json();
@@ -209,7 +213,7 @@
       {
         init: 1,
         modeles: L,
-        fils: multi ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1,
+        fils: multi ? Math.max(1, Math.min(menage ? 2 : 4, (navigator.hardwareConcurrency || 2) - 1)) : 1,
         port: ch.port1,
       },
       [ch.port1],
@@ -228,6 +232,7 @@
     F?.o.terminate();
     F?.c.terminate();
     F = null;
+    compte = 0;
   }
 
   async function vignette(P) {
@@ -266,6 +271,7 @@
         eteint(); // mémoire pleine ou fil mort : on repart d'un moteur neuf
         if (e.fatale) throw e;
         if (essai == 2) return { ratee: true, panne: e.message };
+        menage = true;
       }
     }
   }
@@ -282,6 +288,8 @@
         return i;
       };
     let P;
+    menage = petit() || m.essais > 0; // l'appli s'est arrêtée pendant ce morceau : on ménage la mémoire
+    if (menage) eteint();
     try {
       if ((m.essais || 0) >= 2) {
         // l'appli s'est arrêtée deux fois sur cette page : on la saute, sauf si la précédente a fait pareil
@@ -304,12 +312,21 @@
         for (let j = i - 1; j >= 0 && !avant; j--) avant = faites[j].xml;
         faites[i] = await lisPage(P, i, avant);
         await modif(m.id, { essais: 1 }, d => d.put(faites, cle));
+        // d'une page à l'autre, la mémoire des fils ne redescend jamais : on les renouvelle
+        let reste = false;
+        for (let j = i + 1; j < P.n; j++) reste ||= !faites[j];
+        if (++compte >= (menage ? 1 : 3) && reste) eteint();
       }
       const L = Array.from({ length: P.n }, (_, i) => faites[i]),
         lues = L.filter(p => p.xml);
       if (!lues.length) throw Error(L.find(p => p.panne)?.panne || 'Aucune portée trouvée dans ce fichier.');
+      const relie = async () => (await moteur()).dit({ fin: 1, pages: JSON.stringify(lues.map(p => p.xml)) });
       const r = JSON.parse(
-          await (await moteur()).dit({ fin: 1, pages: JSON.stringify(lues.map(p => p.xml)) }),
+          await relie().catch(e => {
+            if (!e.technique) throw e;
+            eteint();
+            return relie();
+          }),
         ),
         ratees = L.flatMap((p, i) => (p.xml ? [] : [i + 1]));
       await modif(
@@ -355,27 +372,31 @@
     navigator.locks ? navigator.locks.request('pupitre-conversion', f) : Promise.resolve().then(f);
   const suivant = async () =>
     (await tous()).filter(x => x.etat == 'attente').sort((a, b) => a.ajout - b.ajout)[0];
+  // Avant le verrou, dont l'installation a aussi besoin pour changer de version.
+  const attendInstalle = async () => void (await window.PUPITRE_INSTALLE?.complet());
   const file = () =>
-    (boucle ??= seul(async () => {
-      try {
-        let m = await suivant();
-        if (!m) return;
-        const inst = window.PUPITRE_INSTALLE;
-        if (inst && !(await inst.complet())) return void inst.requis();
-        await eveille();
-        for (; m; m = await suivant()) {
-          await convertit(m);
-          self.PUPITRE?.maj();
+    (boucle ??= attendInstalle().then(() =>
+      seul(async () => {
+        try {
+          let m = await suivant();
+          if (!m) return;
+          const inst = window.PUPITRE_INSTALLE;
+          if (inst && !(await inst.complet())) return void inst.requis();
+          await eveille();
+          for (; m; m = await suivant()) {
+            await convertit(m);
+            self.PUPITRE?.maj();
+          }
+        } catch (e) {
+          console.error(e);
+        } finally {
+          eteint();
+          veille?.release?.();
+          veille = null;
+          boucle = null; // tout de suite : un ajout fait maintenant doit relancer la file
         }
-      } catch (e) {
-        console.error(e);
-      } finally {
-        eteint();
-        veille?.release?.();
-        veille = null;
-        boucle = null; // tout de suite : un ajout fait maintenant doit relancer la file
-      }
-    }));
+      }),
+    ));
 
   async function ajoute(nom, dossier, f) {
     const x = nom.split('.').pop().toLowerCase(),
@@ -441,7 +462,14 @@
         ),
         rep()
       );
-    if (p == 'envoi') return rep(await ajoute(q.nom, q.dossier || '', corps));
+    if (p == 'envoi') {
+      API.enCours++; // pas de rechargement automatique pendant un ajout
+      try {
+        return rep(await ajoute(q.nom, q.dossier || '', corps));
+      } finally {
+        API.enCours--;
+      }
+    }
     if (p == 'dossier') {
       const d = (q.parent ? q.parent + '/' : '') + propre(q.nom);
       if ((await doss()).includes(d)) throw Error('Ce dossier existe déjà.');
@@ -729,4 +757,5 @@
   }
   window.API = API;
   API.file = file;
+  API.enCours = 0;
 }
