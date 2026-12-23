@@ -44,6 +44,43 @@ os.makedirs(os.path.dirname(NR.model_path), exist_ok=True); open(NR.model_path, 
 VU = {}  # ce que le modèle a vu sur la dernière page, pour expliquer un échec
 
 
+JOURNAL = []
+class _Copie:
+    """Garde les dernières lignes écrites par homr, en plus de la console."""
+    def __init__(s, f): s.f = f
+    def write(s, t):
+        if t.strip(): JOURNAL.append(t.strip()[:200]); del JOURNAL[:-80]
+        return s.f.write(t)
+    def __getattr__(s, n): return getattr(s.f, n)
+sys.stderr = _Copie(sys.stderr)
+
+
+def _tests(classes):
+    """Résultats de chaque fonction d'image sur des données fixes et sur la page, à comparer avec un autre appareil."""
+    import zlib
+    r = {}
+    def essai(nom, f):
+        try: v = f()
+        except Exception as e: v = f"{type(e).__name__}: {e}"
+        r[nom] = v
+    def h(a): a = np.asarray(a); return [str(a.dtype), list(a.shape), zlib.crc32(np.ascontiguousarray(a).tobytes()), float(np.asarray(a, float).sum())]
+    y, x = np.mgrid[0:120, 0:160]; g = ((x * 7 + y * 13 + x * y) % 256).astype(np.uint8); b = ((x // 9 + y // 7) % 3 == 0).astype(np.uint8)
+    pts = np.array([[10, 10], [60, 22], [55, 40], [8, 28], [30, 45], [41, 9]], np.int32).reshape(-1, 1, 2)
+    essai("gris", lambda: h(cv2.cvtColor(np.stack([g, g[::-1], 255 - g], 2), cv2.COLOR_BGR2GRAY)))
+    essai("taille", lambda: h(cv2.resize(g, (77, 191)))); essai("seuil", lambda: h(cv2.threshold(g, 100, 255, 0)[1])); essai("otsu", lambda: cv2.threshold(g, 0, 255, 8)[0])
+    essai("noyau", lambda: h(cv2.getStructuringElement(2, (5, 3)))); essai("ouvre", lambda: h(cv2.morphologyEx(b, 2, np.ones((3, 3), np.uint8)))); essai("dilate", lambda: h(cv2.dilate(b, np.ones((1, 5), np.uint8), iterations=2)))
+    essai("flou", lambda: h(cv2.blur(g, (7, 7)))); essai("filtre", lambda: h(cv2.filter2D(g, -1, np.array([[0, 1, 0], [1, -4, 1], [0, 1, 0]])))); essai("clahe", lambda: h(cv2.createCLAHE(1.0, (8, 8)).apply(g)))
+    essai("contours", lambda: [len(cv2.findContours(b, 3, 2)[0]), h(np.concatenate(cv2.findContours(b, 3, 2)[0]))])
+    essai("rect", lambda: cv2.minAreaRect(pts)); essai("rectf", lambda: cv2.minAreaRect(pts.astype(np.float32) * 1.1)); essai("ellipse", lambda: cv2.fitEllipse(pts)); essai("enveloppe", lambda: cv2.convexHull(pts).tolist())
+    essai("affine", lambda: h(cv2.warpAffine(g, np.array([[1, .1, 3], [-.1, 1, 5]]), (160, 120)))); essai("solve", lambda: cv2.getAffineTransform([[0, 0], [1, 0], [0, 1]], [[2, 3], [4, 3], [2, 6]]).tolist())
+    for k, nom in ((4, "portee"), (2, "tetes"), (3, "cles"), (1, "hampes")):
+        def f():
+            c = cv2.findContours((classes == k).astype(np.uint8), 3, 2)[0]
+            return [len(c), [[len(q), cv2.minAreaRect(q)] for q in c[:12]]]
+        essai(nom, f)
+    return r
+
+
 async def _segmente(image_org, use_gpu_inference, batch_size, step_size, win_size):
     """Même résultat que homr, sans passer les zones blanches dans le modèle."""
     if SEG._segnet_inference is None: SEG._segnet_inference = SEG.Segnet(use_gpu_inference)
@@ -57,6 +94,7 @@ async def _segmente(image_org, use_gpu_inference, batch_size, step_size, win_siz
             lues += 1
             zones.append(np.argmax((await SEG._segnet_inference.run(p[None].astype(np.float32)))[0], axis=0).astype(np.uint8))
     m = SEG.merge_patches(zones, (h, w), win_size, pas)
+    VU["classes"] = m.astype(np.uint8)
     VU.update(zones=len(zones), lues=lues, portee=int((m == 4).sum()), tetes=int((m == 2).sum()), cles=int((m == 3).sum()))
     return tuple((m == k).astype(np.uint8) for k in (4, 5, 1, 2, 3))
 SEG.inference = _segmente
@@ -89,12 +127,18 @@ async def page(px, w, h, i, avant=""):
     temps = H.last_time_signatures(ET.fromstring(avant)) if avant else None
     a = np.frombuffer(px.to_bytes(), np.uint8).reshape(h, w, 4)[..., [2, 1, 0]].copy()
     n = f"/tmp/p{i}.png"
-    cv2.IMAGES.clear(); VU.clear()
+    cv2.IMAGES.clear(); VU.clear(); JOURNAL.clear()
     cv2.IMAGES[n] = a
     try:
         x = await H.process_image(n, _conf, _args, temps)
     except H.NoStaffDetectedError as e:
-        return "vide" + json.dumps({"encre": round(float((a < 128).any(-1).mean()) * 100, 2), "taille": f"{w}x{h}", "motif": str(e), **VU})
+        import base64, zlib
+        def z(t): return base64.b64encode(zlib.compress(np.ascontiguousarray(t).tobytes(), 6)).decode()
+        classes = VU.pop("classes", None)
+        lourd = {"journal": list(JOURNAL), "page": z(a.min(-1))}
+        if classes is not None: lourd |= {"classes": z(classes), "tests": _tests(classes)}
+        trouve = [t for t in JOURNAL if t.startswith(("Found", "Average"))]
+        return "vide" + json.dumps({"encre": round(float((a < 128).any(-1).mean()) * 100, 2), "taille": f"{w}x{h}", "motif": str(e), "trouve": trouve, "lourd": lourd, **VU}, default=float)
     finally:
         cv2.IMAGES.clear()
     r = ET.parse(x).getroot()

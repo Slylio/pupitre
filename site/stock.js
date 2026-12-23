@@ -288,7 +288,7 @@
     L.slice(0, 3)
       .map(
         v =>
-          `encre ${v.encre} %, ${v.taille}, zones ${v.lues}/${v.zones}, portées ${v.portee}, notes ${v.tetes}, clés ${v.cles}`,
+          `encre ${v.encre} %, ${v.taille}, zones ${v.lues}/${v.zones}, portées ${v.portee}, notes ${v.tetes}, clés ${v.cles}, ${v.motif} [${(v.trouve || []).join(' | ')}]`,
       )
       .join(' ; ');
 
@@ -800,5 +800,12 @@
   }
   window.API = API;
   API.file = file;
+  // Tout ce qu'il faut pour refaire la panne ailleurs : page, zones reconnues, journal, essais des fonctions d'image.
+  API.diagnostic = async id => {
+    const p = await data(id + ':pages');
+    if (!p) return null;
+    const j = { appareil: navigator.userAgent, coeurs: navigator.hardwareConcurrency, pages: p };
+    return new File([JSON.stringify(j)], 'diagnostic-pupitre.txt', { type: 'text/plain' });
+  };
   API.enCours = 0;
 }

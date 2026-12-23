@@ -139,8 +139,7 @@ function ficheMorceau(chemin) {
 }
 function touche(m) {
   if (m.etat == 'pret') ouvrir(m);
-  else if (m.etat == 'erreur')
-    boite('Conversion impossible', 'Fermer', creer('p', { textContent: m.message }));
+  else if (m.etat == 'erreur') montreErreur(m);
   else toast("La conversion n'est pas finie.");
 }
 
@@ -378,6 +377,26 @@ function menu(source, estDossier, nom) {
     ),
   );
   boite(nom, 'Fermer', ...lignes);
+}
+
+async function montreErreur(m) {
+  const f = await window.API.diagnostic(m.id).catch(() => null);
+  const envoie = async () => {
+    try {
+      if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] });
+      else {
+        const u = URL.createObjectURL(f);
+        creer('a', { href: u, download: f.name }).click();
+        setTimeout(() => URL.revokeObjectURL(u), 60000);
+      }
+    } catch (e) {
+      if (e.name != 'AbortError') toast("L'enregistrement a échoué.");
+    }
+  };
+  const boutons = f
+    ? [creer('button', { className: 'b p', textContent: 'Enregistrer le diagnostic', onclick: envoie })]
+    : [];
+  boite('Conversion impossible', 'Fermer', creer('p', { textContent: m.message }), ...boutons);
 }
 
 async function ajoute(fichiers) {

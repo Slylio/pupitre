@@ -1,7 +1,6 @@
 {
-  "id": "3",
+  "id": "4",
   "points": [
-    "Si aucune portée n'est trouvée, l'appli réessaie toute seule avec un calcul plus simple.",
-    "Si ça échoue encore, elle affiche un diagnostic à envoyer."
+    "Quand une conversion échoue, touche le morceau : un bouton enregistre un diagnostic complet à envoyer."
   ]
 }
