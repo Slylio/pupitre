@@ -1,4 +1,4 @@
-/* global window, caches */
+/* global window */
 // Bibliothèque, sauvegarde et conversion, avec un faux moteur : node --test tests/stockage.test.js
 import { test, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -284,26 +284,24 @@ test("sans convertisseur, le PDF est gardé et l'écran de téléchargement revi
   assert.match(m.vignette, /^data:image\/jpeg/);
 });
 
-test("une mise à jour garde l'ancien lot jusqu'au lancement qui suit", async () => {
+test("une mise à jour s'applique toute seule en une seule ouverture", async () => {
   await installe();
   remplace['conv/conv-fil.js'] = FAUX_MOTEUR + '// neuf';
-  const servi = () => page.evaluate(async () => (await (await fetch('conv/conv-fil.js')).text()).slice(-4));
+  const servi = () =>
+    page.evaluate(async () => (await (await fetch('conv/conv-fil.js')).text()).slice(-4)).catch(() => ''); // page en train de se recharger
+  assert.notEqual(await servi(), 'neuf');
+  remplace['nouveautes.json'] = JSON.stringify({ id: 'neuf', points: ['Un correctif.'] });
   // nouvelle version légère : le service worker change aussi
   remplace['sw.js'] = readFileSync(SITE + 'sw.js', 'utf8').replace(
     /const V = '[^']+'/,
     "const V = 'pupitre-neuf'",
   );
   await page.reload();
-  await attends(
-    () => page.evaluate(async () => (await caches.keys()).join() == 'pupitre-lourd,pupitre-neuf'),
-    'nouveau service worker',
-  );
+  await attends(async () => (await servi()) == 'neuf', 'mise à jour');
+  assert.equal(await page.textContent('#version'), 'Version neuf');
+  await page.waitForSelector('dialog[open] #nouv li');
+  await page.click('dialog[open] button:text-is("Compris")');
   await page.reload();
-  await page.waitForSelector('text=Mise à jour de Pupitre');
-  assert.notEqual(await servi(), 'neuf');
-  await page.click('#inst button:text-is("Télécharger")');
-  await page.waitForSelector('#inst', { state: 'hidden' });
-  assert.notEqual(await servi(), 'neuf');
-  await page.reload();
-  await attends(async () => (await servi()) == 'neuf', 'bascule');
+  await page.waitForTimeout(1500);
+  assert.equal(await page.isVisible('dialog[open]'), false);
 });

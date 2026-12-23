@@ -41,6 +41,20 @@ from reliure import relie
 
 from homr import number_recognition as NR
 os.makedirs(os.path.dirname(NR.model_path), exist_ok=True); open(NR.model_path, 'w').close()  # présent côté modèles : homr vérifie seulement qu'il existe
+async def _segmente(image_org, use_gpu_inference, batch_size, step_size, win_size):
+    """Même résultat que homr, sans passer les zones blanches dans le modèle."""
+    if SEG._segnet_inference is None: SEG._segnet_inference = SEG.Segnet(use_gpu_inference)
+    pas = step_size if step_size > 0 else win_size // 2
+    im = np.transpose(cv2.cvtColor(image_org, cv2.COLOR_GRAY2BGR), (2, 0, 1)); _, h, w = im.shape
+    zones = []
+    for y in range(0, max(h, win_size), pas):
+        for x in range(0, max(w, win_size), pas):
+            p = SEG.extract_patch(im, min(y, h - win_size), min(x, w - win_size), win_size)
+            if int(p.max()) - int(p.min()) <= 8: zones.append(np.zeros((win_size, win_size), np.uint8)); continue
+            zones.append(np.argmax((await SEG._segnet_inference.run(p[None].astype(np.float32)))[0], axis=0).astype(np.uint8))
+    m = SEG.merge_patches(zones, (h, w), win_size, pas)
+    return tuple((m == k).astype(np.uint8) for k in (4, 5, 1, 2, 3))
+SEG.inference = _segmente
 _ext = SEG.extract
 async def _ext2(*a, **k): return await _ext(*a, **{**k, "batch_size": 1})
 H.extract = _ext2
