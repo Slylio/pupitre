@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Pupitre</title>
+    <link rel="manifest" href="manifest.json" />
+    <link rel="apple-touch-icon" href="icone-180.png" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="icon" href="icone.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Pupitre" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main id="bib">
+      <header>
+        <h1>Pupitre</h1>
+        <input
+          id="q"
+          type="search"
+          enterkeyhint="search"
+          placeholder="Chercher un morceau"
+          aria-label="Chercher un morceau"
+        />
+        <button class="b" id="nd">Nouveau dossier</button
+        ><label class="b p file"
+          >Ajouter un PDF<input type="file" id="file" multiple aria-label="Ajouter des partitions"
+        /></label>
+      </header>
+      <button id="hero" hidden></button>
+      <div id="tabs" role="group" aria-label="Filtrer"></div>
+      <nav id="fil" aria-label="Dossier"></nav>
+      <div id="dos"></div>
+      <div id="rows"></div>
+      <p id="pied">
+        <button id="sauve">Sauvegarder ma bibliothèque</button><a href="licences.html">Licences</a>
+      </p>
+    </main>
+    <main id="jeu" hidden>
+      <header>
+        <button class="i" id="ret" aria-label="Retour à la bibliothèque">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <h1 id="ttl"></h1>
+        <span id="nm"></span>
+        <button class="i" id="pg" aria-label="Partition complète" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <rect x="5" y="3" width="14" height="18" rx="2" />
+            <path d="M8.5 8h7M8.5 12h7M8.5 16h7" />
+          </svg>
+        </button>
+        <button class="i" id="set" aria-label="Réglages">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
+            <circle cx="16" cy="7" r="2.6" />
+            <circle cx="8" cy="17" r="2.6" />
+          </svg>
+        </button>
+      </header>
+      <div
+        id="prog"
+        role="slider"
+        tabindex="0"
+        aria-label="Position dans le morceau"
+        aria-valuemin="0"
+        aria-valuemax="100"
+      >
+        <i></i>
+      </div>
+      <div id="stage">
+        <div id="info"></div>
+        <canvas id="lane"></canvas>
+        <div id="keys"></div>
+      </div>
+      <div id="cmd">
+        <div>
+          <button class="i" id="deb" aria-label="Revenir au début">
+            <svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-9 7 9 7z" /></svg>
+          </button>
+          <button class="b" id="loop" aria-pressed="false">
+            <svg viewBox="0 0 24 24">
+              <path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4" />
+            </svg>
+            <span>Boucle</span>
+          </button>
+          <button class="b" id="vit"></button>
+        </div>
+        <div role="group" aria-label="Jeu">
+          <button class="main" id="hl" aria-pressed="false" aria-label="Je joue la main gauche">
+            <svg viewBox="0 0 24 24" class="miroir">
+              <path
+                d="M7 13V6.6a1.4 1.4 0 0 1 2.8 0V11M9.8 11V4.600a1.4 1.4 0 0 1 2.8 0V11M12.6 11V5.600a1.4 1.4 0 0 1 2.8 0V12M15.4 12V8.200a1.4 1.4 0 0 1 2.8 0V14.500c0 3.9-2.3 6.3-5.7 6.3-2.8 0-4.3-1.3-5.7-3.800L4.3 13.200a1.4 1.4 0 0 1 2.3-1.500L8 13.6"
+              /></svg
+            ><span>Gauche</span>
+          </button>
+          <button id="go" aria-label="Démarrer" disabled></button>
+          <button class="main" id="hr" aria-pressed="false" aria-label="Je joue la main droite">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M7 13V6.6a1.4 1.4 0 0 1 2.8 0V11M9.8 11V4.600a1.4 1.4 0 0 1 2.8 0V11M12.6 11V5.600a1.4 1.4 0 0 1 2.8 0V12M15.4 12V8.200a1.4 1.4 0 0 1 2.8 0V14.500c0 3.9-2.3 6.3-5.7 6.3-2.8 0-4.3-1.3-5.7-3.800L4.3 13.200a1.4 1.4 0 0 1 2.3-1.500L8 13.6"
+              /></svg
+            ><span>Droite</span>
+          </button>
+        </div>
+        <div>
+          <button class="b" id="saut" hidden>Passer</button>
+          <button class="b" id="attend" role="switch" aria-checked="true">
+            <i></i><span>M’attendre</span>
+          </button>
+        </div>
+        <div id="panneau" hidden role="group" aria-label="Boucle">
+          <strong id="bouclenom" aria-live="polite"></strong>
+          <div class="seg" id="longueurs"></div>
+          <button class="b" id="sansboucle">Retirer</button>
+        </div>
+      </div>
+      <div id="view">
+        <p id="msg" role="status"></p>
+        <div id="wrap">
+          <div id="osmd"></div>
+          <div id="over">
+            <div id="fonds"></div>
+            <div id="pts"></div>
+            <div id="cur"><b></b></div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <section id="inst" hidden></section>
+    <div id="orig" hidden>
+      <button class="b p">Fermer</button>
+      <div></div>
+    </div>
+    <dialog id="dlg" aria-labelledby="dlgt"></dialog>
+    <div id="toast" role="status"></div>
+    <script src="vendor/jszip.min.js"></script>
+    <script src="vendor/opensheetmusicdisplay.min.js"></script>
+    <script src="stock.js"></script>
+    <script type="module" src="js/principal.js"></script>
+    <script defer src="installe.js"></script>
+  </body>
+</html>

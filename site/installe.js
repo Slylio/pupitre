@@ -1,0 +1,288 @@
+'use strict';
+// Installation : écran d'accueil iOS, téléchargement unique, mode hors ligne.
+(async () => {
+  const { toast, el } = PUPITRE,
+    I = document.getElementById('inst'),
+    dit = (...c) => {
+      I.replaceChildren(el('div', {}, el('img', { src: 'icone-180.png', alt: '' }), ...c));
+      I.hidden = false;
+    };
+  // derrière cet écran, ni Tab ni VoiceOver ne doivent atteindre la bibliothèque
+  I.setAttribute('role', 'dialog');
+  I.setAttribute('aria-modal', 'true');
+  new MutationObserver(() => {
+    for (const id of ['bib', 'jeu']) document.getElementById(id).inert = !I.hidden;
+    if (!I.hidden) I.querySelector('button')?.focus({ preventScroll: true });
+  }).observe(I, { attributes: true, attributeFilter: ['hidden'] });
+  const ios =
+      /iPad|iPhone/.test(navigator.userAgent) ||
+      (navigator.platform == 'MacIntel' && navigator.maxTouchPoints > 1),
+    app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  // Point d'entrée pour stock.js : sait si le convertisseur est là, et rouvre l'écran de téléchargement.
+  // Le contrôle a lieu plus bas ; s'il est impossible, on laisse la conversion passer par le réseau.
+  let controle, propose;
+  const verifie = new Promise(ok => (controle = ok));
+  window.PUPITRE_INSTALLE = {
+    complet: () => verifie.then(v => !v || v()),
+    requis: () => verifie.then(() => propose?.()),
+  };
+  const lire = k => {
+      try {
+        return localStorage.getItem(k);
+      } catch {
+        return null;
+      }
+    },
+    ecr = (k, v) => {
+      try {
+        localStorage.setItem(k, v);
+      } catch {}
+    };
+  document.getElementById('sauve').onclick = async () => {
+    toast('Préparation de la sauvegarde…');
+    try {
+      const f = await API.sauve(),
+        b = el('button', {
+          className: 'b p',
+          textContent: 'Enregistrer le fichier',
+          onclick: async () => {
+            try {
+              if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] });
+              else {
+                const u = URL.createObjectURL(f);
+                el('a', { href: u, download: f.name }).click();
+                setTimeout(() => URL.revokeObjectURL(u), 60000);
+              }
+              document.getElementById('dlg').close();
+            } catch (e) {
+              if (e.name != 'AbortError') toast("L'enregistrement a échoué.");
+            }
+          },
+        });
+      PUPITRE.boite(
+        'Sauvegarde prête',
+        'Fermer',
+        el('p', {
+          textContent:
+            'Enregistre-la dans Fichiers. Pour la restaurer, touche « Ajouter un PDF » et choisis ce fichier zip.',
+        }),
+        b,
+      );
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  if (!('serviceWorker' in navigator)) {
+    toast('Ouvre cette page dans Safari.');
+    controle();
+    return;
+  }
+  if (ios && !app && !lire('pupitre-navigateur')) {
+    const li = h => {
+      const e = el('li');
+      e.innerHTML = h;
+      return e;
+    };
+    dit(
+      el('h1', {
+        textContent: `Installe Pupitre sur ton ${/iPhone/.test(navigator.userAgent) ? 'iPhone' : 'iPad'}`,
+      }),
+      el(
+        'ol',
+        {},
+        li(
+          'Touche <b>Partager</b> <svg viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg> dans Safari.',
+        ),
+        li('Choisis <b>Sur l’écran d’accueil</b>, puis <b>Ajouter</b>.'),
+        li('Ouvre Pupitre depuis son icône. C’est là que la suite se télécharge.'),
+      ),
+      el('p', {
+        textContent:
+          "Dans Safari, la bibliothèque est séparée : les partitions ajoutées ici n'apparaîtront pas dans l'appli installée. Pour les y retrouver, il faudra passer par une sauvegarde.",
+      }),
+      el('button', {
+        className: 'b s',
+        textContent: 'Continuer dans Safari',
+        onclick: () => {
+          ecr('pupitre-navigateur', '1');
+          location.reload();
+        },
+      }),
+    );
+    controle();
+    return;
+  }
+  try {
+    await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+  } catch (e) {
+    console.error(e);
+    toast("Le mode hors ligne n'a pas pu s'activer. Vérifie ta connexion, puis relance Pupitre.");
+    controle();
+    API.file();
+    return;
+  }
+  await navigator.serviceWorker.ready;
+  if (!navigator.serviceWorker.controller || !crossOriginIsolated) {
+    // recharge pour activer le calcul sur plusieurs cœurs ; sans cela tout marche, en plus lent
+    let n;
+    try {
+      n = +sessionStorage.getItem('r') || 0;
+      sessionStorage.setItem('r', n + 1);
+    } catch {
+      n = 2; // sans compteur, on ne risque pas de recharger sans fin
+    }
+    if (n < 2) {
+      if (!navigator.serviceWorker.controller)
+        await new Promise(r => {
+          navigator.serviceWorker.addEventListener('controllerchange', r, { once: true });
+          setTimeout(r, 1500);
+        });
+      location.reload();
+      return;
+    }
+  }
+  try {
+    sessionStorage.removeItem('r');
+  } catch {}
+
+  // ---------- Fichiers lourds ----------
+  // Chaque fichier est rangé avec son empreinte, à côté de l'ancienne version. « actif.json » dit au
+  // service worker quel lot servir : il ne change qu'une fois tout le nouveau lot reçu.
+  const ACTIF = new URL('actif.json', document.baseURI).href,
+    C = await caches.open('pupitre-lourd'),
+    adresse = u => new URL(u, document.baseURI).href;
+  let L;
+  try {
+    L = (await (await fetch('fichiers.json')).json()).fichiers;
+  } catch (e) {
+    console.error(e);
+    controle();
+    API.file();
+    return;
+  }
+  const lot = Object.fromEntries(L.map(f => [adresse(f.u), f.h])),
+    range = f => adresse(f.u) + '?h=' + f.h;
+  let actif = await (await C.match(ACTIF))?.json();
+  const manque = [];
+  for (const f of L) {
+    if (await C.match(range(f))) continue;
+    // fichiers reçus par une version plus ancienne, rangés sans empreinte dans l'adresse
+    const vieux = await C.match(adresse(f.u));
+    if (vieux?.headers.get('X-Empreinte') == f.h) {
+      await C.put(range(f), vieux);
+      await C.delete(adresse(f.u));
+    } else manque.push(f);
+  }
+  const bascule = async () => {
+    const va = async () => {
+      await C.put(ACTIF, new Response(JSON.stringify(lot)));
+      actif = lot;
+      const garde = new Set([ACTIF, ...L.map(range)]);
+      for (const r of await C.keys()) if (!garde.has(r.url)) await C.delete(r);
+    };
+    // jamais pendant une conversion, qui lit ses modèles au fur et à mesure
+    await (navigator.locks ? navigator.locks.request('pupitre-conversion', va) : va());
+  };
+  const somme = L => L.reduce((a, f) => a + f.t, 0),
+    Mo = x => Math.max(1, Math.round(x / 1e6));
+  const verifieEmpreinte = async (f, B) => {
+    const h = await crypto.subtle.digest('SHA-256', await new Blob([f.u + '\0', B]).arrayBuffer());
+    const x = Array.from(new Uint8Array(h), o => o.toString(16).padStart(2, '0')).join('');
+    if (x.slice(0, 12) != f.h) throw Object.assign(Error('empreinte fausse : ' + f.u), { abime: true });
+  };
+  async function recoit(f, avance) {
+    const r = await fetch(f.u + '?h=' + f.h, { cache: 'no-store' });
+    if (!r.ok) throw Error('fichier ' + f.u + ' introuvable (' + r.status + ')');
+    const R = r.body.getReader(),
+      P = [];
+    for (;;) {
+      const { done, value } = await R.read();
+      if (done) break;
+      P.push(value);
+      avance(value.length);
+    }
+    const B = new Blob(P);
+    await verifieEmpreinte(f, B);
+    const type = r.headers.get('Content-Type') || 'application/octet-stream';
+    await C.put(range(f), new Response(B, { headers: { 'X-Empreinte': f.h, 'Content-Type': type } }));
+  }
+
+  let enTelechargement = false;
+  const telecharge = async () => {
+    if (enTelechargement) return;
+    enTelechargement = true;
+    const b = el('span', { className: 'bar' }, el('i')),
+      t = el('p'),
+      h = el('h1', { textContent: 'Préparation de Pupitre' }),
+      tot = somme(L);
+    dit(
+      h,
+      el('p', {
+        textContent: 'Une seule fois. Garde cet écran ouvert ; ensuite, l’appli marche sans internet.',
+      }),
+      b,
+      t,
+    );
+    let fait = tot - somme(manque),
+      v;
+    const montre = () => {
+        b.firstChild.style.width = (100 * fait) / tot + '%';
+        t.textContent = `${Mo(fait)} Mo sur ${Mo(tot)} Mo`;
+      },
+      eveille = async () => {
+        try {
+          if (document.visibilityState == 'visible') v = await navigator.wakeLock?.request('screen');
+        } catch {}
+      };
+    montre();
+    await eveille();
+    document.addEventListener('visibilitychange', eveille);
+    try {
+      navigator.storage?.persist?.();
+      while (manque.length) {
+        await recoit(manque[0], n => {
+          fait += n;
+          montre();
+        });
+        manque.shift();
+      }
+      if (actif) toast('Mise à jour reçue. Elle servira au prochain lancement.');
+      else {
+        await bascule();
+        toast('Pupitre est prêt.');
+      }
+      I.hidden = true;
+      API.file();
+    } catch (e) {
+      console.error(e);
+      h.textContent = 'Téléchargement interrompu';
+      t.textContent = /quota/i.test(e.name + e.message)
+        ? "Il n'y a pas assez de place sur l'appareil."
+        : e.abime
+          ? "Un fichier reçu n'est pas le bon. Réessaie dans quelques minutes."
+          : 'Vérifie ta connexion. Ce qui est déjà reçu est gardé.';
+      I.firstChild.append(
+        el('button', { className: 'b', textContent: 'Reprendre', onclick: telecharge }),
+        el('button', { className: 'b s', textContent: 'Plus tard', onclick: () => (I.hidden = true) }),
+      );
+    }
+    enTelechargement = false;
+    document.removeEventListener('visibilitychange', eveille);
+    v?.release?.();
+  };
+  propose = () => {
+    if (enTelechargement) return void (I.hidden = false);
+    dit(
+      el('h1', { textContent: actif ? 'Mise à jour de Pupitre' : 'Encore une étape' }),
+      el('p', {
+        textContent: `Pupitre télécharge de quoi lire tes PDF directement sur l'appareil : ${Mo(somme(manque))} Mo, une seule fois. Préfère le Wi-Fi.`,
+      }),
+      el('button', { className: 'b', textContent: 'Télécharger', onclick: telecharge }),
+      el('button', { className: 'b s', textContent: 'Plus tard', onclick: () => (I.hidden = true) }),
+    );
+  };
+  if (!manque.length && (!actif || L.some(f => actif[adresse(f.u)] != f.h))) await bascule();
+  controle(() => !!actif);
+  if (actif) API.file(); // l'ancien lot reste utilisable en attendant le nouveau
+  if (manque.length) propose();
+})();

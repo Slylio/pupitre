@@ -1,0 +1,15 @@
+{
+  "id": "pupitre",
+  "name": "Pupitre",
+  "short_name": "Pupitre",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#7d1530",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "icone-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icone.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,74 @@
+// État partagé du lecteur. Les modules le lisent librement ; chaque champ a un seul propriétaire,
+// indiqué ci-dessous, sauf les réglages que l'écran de réglages modifie.
+import { memoire } from './util.js';
+
+export const etat = {
+  // partition.js
+  etapes: [], // instants du morceau, reprises dépliées : {sec, mi, m, x, notes, clics, …}
+  cadres: [], // rectangle de chaque mesure gravée
+  total: 0, // durée en secondes à 100 %
+  suspectes: [], // numéros des mesures peut-être mal lues
+  pret: false,
+  enPage: false, // partition entière au lieu de la ligne qui défile
+  // lecteur.js
+  morceau: null,
+  position: 0, // étape courante
+  marche: null, // mode en cours de jeu, ou null à l'arrêt
+  mode: 'ecoute', // déduit des mains : voir choisitMode
+  vitesse: memoire.lire('vitesse', 100) / 100,
+  boucle: null, // [première mesure, dernière mesure]
+  plage: null, // étapes de la boucle : {s, e, fin}
+  ecoutes: [], // notes attendues en ce moment : {d: Ecoute, i, at, limite, res}
+  resultats: {}, // étape -> {ok, mains}
+  mains: memoire.lire('mains', { r: false, l: false }), // mains que joue l'élève
+};
+
+export const reglages = {
+  noms: 'fr',
+  metro: false,
+  decompte: true,
+  souple: true,
+  attendre: true,
+  seuil: 5,
+  zoom: 1,
+  ...memoire.lire('reglages', {}),
+};
+export const gardeReglages = () => memoire.ecrire('reglages', reglages);
+
+/** Aucune main choisie : Pupitre joue tout, l'élève écoute. */
+export const ecouteSeule = () => !etat.mains.r && !etat.mains.l;
+/** Une main est-elle en jeu ? Les autres portées (chant, autre instrument) sonnent toujours. */
+export const active = main => ecouteSeule() || (etat.mains[main] ?? true);
+/** Notes que l'élève doit jouer : jamais celles des portées qui ne sont pas les siennes. */
+export const attendues = i => etat.etapes[i].notes.filter(n => n.h != 'o' && active(n.h));
+
+/**
+ * Étapes à jouer pour répéter les mesures `a` à `b`. Avec une reprise, ces mesures passent plusieurs
+ * fois : on prend la suite ininterrompue qui en contient le plus, sans rejouer celles déjà couvertes.
+ */
+export function etapesDeBoucle([a, b]) {
+  const { etapes, total } = etat,
+    suites = [];
+  let suite = null;
+  etapes.forEach((x, i) => {
+    if (x.mi < a || x.mi > b) {
+      suite = null;
+      return;
+    }
+    if (!suite) suites.push((suite = []));
+    const p = suite.at(-1);
+    if (p?.mi == x.mi && !x.debutMesure) p.e = i + 1;
+    else suite.push({ mi: x.mi, s: i, e: i + 1 });
+  });
+  const variete = l => new Set(l.map(p => p.mi)).size;
+  let mieux = null;
+  for (let l of suites) {
+    const n = variete(l);
+    while (l.length > 1 && variete(l.slice(0, -1)) == n) l = l.slice(0, -1);
+    while (l.length > 1 && variete(l.slice(1)) == n) l = l.slice(1);
+    if (!mieux || n > mieux.n) mieux = { n, l };
+  }
+  if (!mieux) return null;
+  const e = mieux.l.at(-1).e;
+  return { s: mieux.l[0].s, e, fin: e < etapes.length ? etapes[e].sec : total };
+}
