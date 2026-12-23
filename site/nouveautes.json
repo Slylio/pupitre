@@ -1,9 +1,10 @@
 {
-  "id": "6",
+  "id": "7",
   "points": [
-    "Le double toucher sur la partition ne zoome plus.",
-    "Sur téléphone, un morceau s'ouvre en plein écran, sans la barre d'adresse.",
-    "Les deux mains sont allumées au départ, avec « M'attendre ».",
-    "Le bouton d'affichage alterne : partition et clavier, partition seule, clavier seul."
+    "Quatre morceaux pour essayer, du débutant à l'expert : « Ajouter les exemples », en bas de la bibliothèque.",
+    "La note à jouer et les morceaux nouveaux se voient mieux.",
+    "Nouveau bouton « Écouter » : Pupitre joue le morceau.",
+    "En partition seule, ▶ montre le décompte et la note à jouer.",
+    "Le voile flou en haut de l'écran et le zoom au double toucher sont corrigés."
   ]
 }

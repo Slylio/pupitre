@@ -317,6 +317,14 @@ p {
   display: block;
   margin-bottom: 6px;
 }
+.c.neuf small {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 12px;
+  background: var(--ac);
+  color: #fff;
+  font-weight: 600;
+}
 .c small.err {
   color: var(--ko);
 }
@@ -373,6 +381,27 @@ input {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* Appli installée : iOS et iPadOS floutent le haut de la page, titre et boutons compris, sauf s'ils y
+   trouvent un élément fixe, opaque et large. Cette bande sous l'heure suffit. */
+#haut {
+  display: none;
+}
+@media (display-mode: standalone) {
+  #haut {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    height: max(12px, env(safe-area-inset-top));
+    background-color: #fff;
+    z-index: 5;
+  }
+}
+
+/* pendant le jeu, la place revient à « Passer » */
+.marche #ecouter {
+  display: none;
 }
 
 /* Lecteur */
@@ -526,7 +555,14 @@ input {
 }
 #keys b:is(.r, .l, .o, .ok, .fl, .ko) {
   background: var(--t);
-  box-shadow: inset 0 -5px #0004;
+  box-shadow:
+    inset 0 -5px #0004,
+    inset 0 0 0 3px #fff,
+    0 0 22px 4px var(--t);
+  z-index: 1;
+}
+#keys b.k:is(.r, .l, .o, .ok, .fl, .ko) {
+  z-index: 2;
 }
 
 #cmd {
@@ -576,6 +612,10 @@ input {
   color: #fff;
   background: var(--c);
   border-color: var(--c);
+}
+#ecouter[aria-pressed='true'] {
+  background: var(--ink);
+  color: #fff;
 }
 #hl {
   --c: var(--l);
@@ -745,10 +785,22 @@ input {
 }
 #cur {
   position: absolute;
-  width: 30px;
-  background: #a3163b2e;
+  width: 34px;
+  margin-left: -2px;
+  background: #a3163b38;
+  border: solid var(--ac);
+  border-width: 0 2.5px;
   border-radius: 8px;
   display: none;
+}
+/* repère au-dessus de la note à jouer */
+#cur b {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  margin-left: -9px;
+  border: 9px solid transparent;
+  border-top: 12px solid var(--ac);
 }
 
 /* 48 px de large pour le doigt, un trait et une boule à voir */
@@ -817,6 +869,14 @@ input {
   width: auto;
   max-width: 1160px;
   margin: auto;
+}
+.page #info {
+  top: calc(100% + 10px);
+  z-index: 5;
+  box-shadow: 0 4px 18px #0006;
+}
+.page:not(.marche) #info {
+  display: none;
 }
 .page #panneau {
   bottom: auto;
@@ -1103,8 +1163,13 @@ input[type='range'] {
     max-height: none;
     min-height: 0;
   }
-  #info {
+  #jeu:not(.marche) #info {
     display: none;
+  }
+  #info {
+    top: 2px;
+    padding: 3px 14px;
+    font-size: 0.9375rem;
   }
   #panneau {
     left: 60px;
@@ -1249,4 +1314,10 @@ input[type='range'] {
 }
 #version {
   color: var(--mut);
+}
+
+@media (max-width: 1100px) {
+  #ecouter span {
+    display: none;
+  }
 }

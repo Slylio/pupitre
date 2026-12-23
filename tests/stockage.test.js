@@ -80,7 +80,7 @@ before(async () => {
 });
 after(() => serveur.close());
 
-beforeEach(async () => {
+beforeEach(async t => {
   remplace = { 'conv/conv-fil.js': FAUX_MOTEUR, 'conv/ort-fil.js': 'onmessage = () => {};' };
   lues = [];
   moteur = () => ({ r: PARTITION });
@@ -89,6 +89,9 @@ beforeEach(async () => {
     executablePath: '/usr/bin/google-chrome',
     args: ['--no-sandbox', '--no-proxy-server'],
   });
+  // bibliothèque vide au départ, sauf pour les essais des exemples
+  if (!/exemples/.test(t.name))
+    await contexte.addInitScript(() => window.localStorage.setItem('pupitre-exemples', '1'));
   page = await contexte.newPage();
 });
 afterEach(async () => {
@@ -304,4 +307,72 @@ test("une mise à jour s'applique toute seule en une seule ouverture", async () 
   await page.reload();
   await page.waitForTimeout(1500);
   assert.equal(await page.isVisible('dialog[open]'), false);
+});
+
+const titres = () => page.$$eval('#rows .c strong', L => L.map(e => e.textContent));
+const EXEMPLES = [
+  ['Au clair de la lune', 1],
+  ['Lettre à Élise (Beethoven)', 3],
+  ['Maple Leaf Rag (Joplin)', 4],
+  ['Prélude en do majeur (Bach)', 2],
+];
+
+test('les exemples arrivent à la première ouverture et se jouent hors ligne sans rien télécharger', async () => {
+  await page.goto(base);
+  await page.click('#inst button:text-is("Plus tard")', { timeout: 20000 });
+  assert.deepEqual(
+    (await fiches()).map(m => [m.nom, m.niveau]),
+    EXEMPLES,
+  );
+  assert.equal(await page.isVisible('#exemples'), false);
+  await contexte.setOffline(true);
+  await page.reload();
+  await page.click('#inst button:text-is("Plus tard")', { timeout: 20000 }).catch(() => {});
+  for (const [nom] of EXEMPLES) {
+    await page.click(`.c strong:text-is("${nom}")`);
+    await page.waitForSelector('#go:enabled', { timeout: 60000 });
+    assert.equal(await page.isEnabled('#hl'), true, nom);
+    await page.click('#ret');
+  }
+});
+
+test('les exemples supprimés ne reviennent pas seuls, la commande les rend sans doublon', async () => {
+  await page.goto(base);
+  await page.click('#inst button:text-is("Plus tard")', { timeout: 20000 });
+  for (const m of await fiches())
+    if (!/Bach/.test(m.nom)) await action('supprimer', { source: m.id });
+    else await action('deplacer', { source: m.id, nom: 'Mon prélude' });
+  await page.reload();
+  await page.waitForSelector('#rows .c');
+  assert.deepEqual(await titres(), ['Mon prélude']);
+  await page.click('#inst button:text-is("Plus tard")', { timeout: 20000 });
+  await page.click('#exemples');
+  await page.waitForSelector('#exemples', { state: 'hidden' });
+  assert.deepEqual(await titres(), [
+    'Au clair de la lune',
+    'Lettre à Élise (Beethoven)',
+    'Maple Leaf Rag (Joplin)',
+    'Mon prélude',
+  ]);
+  for (const m of await fiches()) await action('supprimer', { source: m.id });
+  await page.reload();
+  await page.waitForSelector('#vide');
+  assert.deepEqual(await fiches(), []);
+});
+
+test("les exemples ne s'ajoutent pas d'office à une bibliothèque déjà remplie", async () => {
+  // une bibliothèque d'avant les exemples : un morceau, et aucune trace de leur ajout
+  await page.goto(base);
+  await page.click('#inst button:text-is("Plus tard")', { timeout: 20000 });
+  for (const m of await fiches()) await action('supprimer', { source: m.id });
+  await envoie('Ode.musicxml', XML);
+  await page.evaluate(() => window.localStorage.removeItem('pupitre-exemples'));
+  await page.reload();
+  await page.waitForSelector('#rows .c');
+  assert.deepEqual(await titres(), ['Ode']);
+  assert.equal(await page.isVisible('#exemples'), true);
+  // et vider cette bibliothèque ensuite ne les fait pas venir non plus
+  await action('supprimer', { source: (await fiches())[0].id });
+  await page.reload();
+  await page.waitForSelector('#vide');
 });

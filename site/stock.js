@@ -478,10 +478,71 @@
     navigator.storage?.persist?.();
     if (src) file();
   }
+  // ---------- Exemples ----------
+  // Identifiants fixes : jamais de doublon, même renommés, à deux onglets ou après une restauration.
+  const EXEMPLES = [
+    { fichier: 'au-clair-de-la-lune', nom: 'Au clair de la lune', niveau: 1 },
+    { fichier: 'bach-prelude', nom: 'Prélude en do majeur (Bach)', niveau: 2 },
+    { fichier: 'lettre-a-elise', nom: 'Lettre à Élise (Beethoven)', niveau: 3 },
+    { fichier: 'maple-leaf-rag', nom: 'Maple Leaf Rag (Joplin)', niveau: 4 },
+  ];
+  const idExemple = x => 'exemple-' + x.fichier,
+    manquants = L => EXEMPLES.filter(x => !L.some(m => m.id == idExemple(x)));
+  /** Ajoute les exemples absents. `premiere` : une seule fois, et seulement si la bibliothèque est vide. */
+  async function exemples(premiere) {
+    const L = await tous();
+    let ajoutes = 0;
+    if (premiere) {
+      try {
+        if (localStorage.getItem('pupitre-exemples')) return { ajoutes };
+      } catch {
+        return { ajoutes }; // sans mémoire, ils reviendraient après chaque suppression
+      }
+    }
+    if (!premiere || !L.length) {
+      const choix = await Promise.all(
+        manquants(L).map(async x => {
+          const r = await fetch(`exemples/${x.fichier}.xml`);
+          if (!r.ok) throw Error("Les exemples n'ont pas pu être lus.");
+          return { ...x, xml: await r.arrayBuffer() };
+        }),
+      );
+      await tx(['meta', 'data'], 'readwrite', (a, d) => {
+        const t = a.getAll();
+        t.onsuccess = () => {
+          const ici = t.result; // relu ici : un autre onglet a pu ajouter entre-temps
+          if (premiere && ici.length) return;
+          for (const { fichier, nom, niveau, xml } of choix) {
+            const id = idExemple({ fichier });
+            if (ici.some(m => m.id == id)) continue;
+            const n = libre(nom, '', ici);
+            a.put({
+              id,
+              nom: n,
+              dossier: '',
+              source: false,
+              type: 'xml',
+              ajout: Date.now(),
+              etat: 'pret',
+              niveau,
+            });
+            d.put(xml, id + ':xml');
+            ajoutes++;
+          }
+        };
+      });
+    }
+    try {
+      localStorage.setItem('pupitre-exemples', '1');
+    } catch {}
+    return { ajoutes };
+  }
   const API = async (m, p, q = {}, corps) => {
+    if (p == 'exemples') return rep(await exemples(!!q.premiere));
     if (p == 'liste') {
       const L = await tous();
       return rep({
+        exemplesManquants: manquants(L).length > 0,
         dossiers: (await doss()).map(String).sort((a, b) => a.localeCompare(b)),
         morceaux: L.map(x => ({ ...x, chemin: x.id, ...etat[x.id] })).sort((a, b) =>
           String(a.nom ?? '').localeCompare(String(b.nom ?? ''), 'fr', { numeric: true }),

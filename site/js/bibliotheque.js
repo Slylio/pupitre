@@ -87,13 +87,14 @@ function jauge() {
   const element = creer('span', { className: 'bar' }, creer('i'));
   return { element, maj: m => (element.firstChild.style.width = (m.progres || 0) + '%') };
 }
+const estNeuf = m => !/attente|conversion|erreur/.test(m.etat) && !m.progres && !m.vu;
 function statut(m) {
   if (m.etat == 'attente') return 'En attente de conversion';
   if (m.etat == 'conversion') return `Conversion, page ${m.page} sur ${m.pages}`;
   if (m.etat == 'erreur') return 'Conversion impossible';
   return [NIVEAUX[m.niveau || 0], m.progres ? m.progres + ' % acquis' : m.vu ? 'Commencé' : 'Nouveau']
     .filter(Boolean)
-    .join(', ');
+    .join(' · ');
 }
 
 function ficheMorceau(chemin) {
@@ -131,6 +132,7 @@ function ficheMorceau(chemin) {
       ecrit(nom, 'textContent', m.nom);
       ecrit(detail, 'textContent', statut(m));
       ecrit(detail, 'className', m.etat == 'erreur' ? 'err' : '');
+      element.classList.toggle('neuf', estNeuf(m));
       presse(favori, m.favori);
       favori.setAttribute('aria-label', 'Favori : ' + m.nom);
       plus.setAttribute('aria-label', 'Actions pour ' + m.nom);
@@ -279,6 +281,7 @@ function dessine() {
     m => (!cherche || sansAccent(m.nom).includes(cherche)) && garde(m),
   );
   if (onglet == 'recents') morceaux.sort((a, b) => b.vu - a.vu);
+  $('exemples').hidden = !contenu.exemplesManquants;
   $('vide')?.remove();
   aligne($('rows'), fiches.morceaux, morceaux, m => m.chemin, ficheMorceau);
   if (!morceaux.length && !$('dos').children.length) $('rows').append(rienAMontrer(filtre));
@@ -425,12 +428,20 @@ async function ajoute(fichiers) {
     toast(messages[0] ?? (ajoutes > 1 ? `${ajoutes} partitions ajoutées.` : fichiers[0].name + ' ajouté.'));
 }
 
+async function ajouteExemples() {
+  await api('exemples');
+  toast('Exemples ajoutés dans « Mes partitions ».');
+}
+/** Première ouverture : quatre morceaux à essayer tout de suite. Un échec sera retenté la fois suivante. */
+export const premiersExemples = () => api('exemples', { premiere: 1 }).catch(e => console.error(e));
+
 /** Prépare l'écran et ses commandes. */
 export function prepare() {
   prepareOnglets();
   $('q').oninput = dessine;
   $('nd').onclick = () =>
     saisie('Nouveau dossier', '', 'Créer', nom => faire(() => api('dossier', { nom, parent: ici })));
+  $('exemples').onclick = () => faire(ajouteExemples);
   $('file').onchange = e => {
     const fichiers = [...e.target.files];
     e.target.value = ''; // pour pouvoir choisir deux fois le même fichier

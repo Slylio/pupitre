@@ -57,6 +57,7 @@ export async function ouvreAppli(
     erreurs = [];
   page.on('pageerror', e => erreurs.push(e.message));
   await page.addInitScript(choix => {
+    localStorage.setItem('pupitre-exemples', '1'); // bibliothèque vide au départ
     navigator.requestMIDIAccess = undefined;
     navigator.mediaDevices.getUserMedia = async () => {
       if (choix == 'refuse') throw new DOMException('refusé', 'NotAllowedError');

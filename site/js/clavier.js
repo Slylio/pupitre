@@ -135,7 +135,8 @@ export function dessineChute(pos) {
       const h = Math.max(place[1] * W > 2300 ? 21 : 14, n.d * v - 4),
         y = bas - h;
       if (y > H || (marche != 'attente' && bas > H + h)) continue;
-      ctx.globalAlpha = active(n.h) ? 1 : 0.28;
+      const aJouer = i == position && active(n.h);
+      ctx.globalAlpha = !active(n.h) ? 0.28 : aJouer ? 1 : 0.72;
       ctx.fillStyle = COULEURS[n.h];
       const x = (place[0] * W) / 100 + 1.5,
         w = (place[1] * W) / 100 - 3;
@@ -143,6 +144,11 @@ export function dessineChute(pos) {
       if (ctx.roundRect) ctx.roundRect(x, y, w, h, Math.min(7, w / 2));
       else ctx.rect(x, y, w, h);
       ctx.fill();
+      if (aJouer) {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#fff';
+        ctx.stroke();
+      }
       if (h > cote + 4 && w > cote * (nomNote(n.k).length > 2 ? 1.7 : 1.2)) {
         ctx.fillStyle = '#1c1115';
         ctx.fillText(nomNote(n.k), x + w / 2, Math.min(H, bas) - 7);

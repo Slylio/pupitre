@@ -21,8 +21,15 @@ $('vit').onclick = () => {
   lecteur.choisitVitesse(v >= 100 ? 75 : v >= 75 ? 50 : 100);
 };
 prepareBoucle(lecteur.changeBoucle);
-$('wrap').addEventListener('click', lecteur.touchePartition);
-$('pg').onclick = lecteur.changeAffichage;
+$('wrap').addEventListener('click', e => {
+  oubliePousse(); // c'était un toucher, pas un glissement
+  lecteur.touchePartition(e);
+});
+$('pg').onclick = () => {
+  oubliePousse();
+  lecteur.changeAffichage();
+};
+$('ecouter').onclick = lecteur.basculeEcoute;
 $('set').onclick = montreReglages;
 $('ret').onclick = () => {
   lecteur.fermer();
@@ -48,6 +55,10 @@ addEventListener('keydown', e => {
 let pousse = false,
   finPousse;
 const vue = $('view');
+function oubliePousse() {
+  clearTimeout(finPousse);
+  pousse = false;
+}
 for (const type of ['pointerdown', 'wheel', 'touchstart'])
   vue.addEventListener(type, () => (pousse = true), { passive: true });
 vue.addEventListener(
@@ -60,6 +71,25 @@ vue.addEventListener(
   },
   { passive: true },
 );
+
+// Safari zoome parfois au double toucher malgré la feuille de style. Le second toucher rapproché est
+// annulé, et son clic refait à la main pour que rien ne se perde.
+let dernierToucher = 0;
+document.addEventListener(
+  'touchend',
+  e => {
+    const t = e.timeStamp,
+      proche = t - dernierToucher < 350;
+    dernierToucher = t;
+    if (!proche || !e.cancelable || e.touches.length || e.target.closest('input, label, a')) return;
+    e.preventDefault();
+    const { clientX, clientY } = e.changedTouches[0];
+    e.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY }));
+  },
+  { passive: false },
+);
+for (const type of ['dblclick', 'gesturestart'])
+  document.addEventListener(type, e => e.preventDefault(), { passive: false });
 
 // barre de progression : on touche ou on glisse
 const barre = $('prog'),
@@ -95,4 +125,4 @@ lecteur.dessineBouton();
 
 // ce dont installe.js et stock.js, scripts classiques, ont besoin
 window.PUPITRE = { maj: bibliotheque.maj, toast, boite, el: creer };
-bibliotheque.maj();
+bibliotheque.premiersExemples().then(bibliotheque.maj);

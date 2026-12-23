@@ -205,6 +205,35 @@ essai('on choisit ce que l’on voit', { Hymne: HYMNE }, async a => {
   assert.deepEqual(await vu(), [true, true]);
 });
 
+essai('« Écouter » joue le morceau puis rend les mains', { Hymne: HYMNE }, async a => {
+  await a.ouvre('Hymne');
+  const mode = () => a.evalue(() => window.etat.mode);
+  await a.page.click('#ecouter');
+  assert.equal(await mode(), 'ecoute');
+  await a.page.click('#ecouter');
+  assert.equal(await mode(), 'attente');
+});
+
+essai('changer d’affichage garde la note touchée', { Hymne: HYMNE }, async a => {
+  await a.ouvre('Hymne');
+  await a.page.click('#pg');
+  await a.attend(300);
+  const { x, y } = await a.evalue(() => {
+    const r = document.getElementById('over').getBoundingClientRect(),
+      e = window.etat.etapes[5],
+      q = window.etat.cadres[e.mi];
+    return { x: r.left + e.x, y: r.top + q.y + q.h / 2 };
+  });
+  await a.page.dispatchEvent('#view', 'pointerdown');
+  await a.page.mouse.click(x, y);
+  assert.equal(await a.evalue(() => window.etat.position), 5);
+  for (let i = 0; i < 3; i++) {
+    await a.page.click('#pg');
+    await a.attend(500);
+    assert.equal(await a.evalue(() => window.etat.position), 5);
+  }
+});
+
 essai('changer de vitesse ne fait pas sauter la partition', { Hymne: HYMNE }, async a => {
   await a.ouvre('Hymne');
   await a.mode('ecoute');

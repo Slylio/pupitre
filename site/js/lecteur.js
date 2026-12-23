@@ -478,9 +478,11 @@ function ditConsigne() {
   info(
     ecouteSeule()
       ? innerWidth < 600
-        ? '▶ pour écouter, ou allume une main'
-        : 'Touche ▶ pour écouter, ou allume une main pour jouer'
-      : `Touche ▶ et joue ${main}`,
+        ? '▶ : Pupitre joue, tu écoutes'
+        : 'Touche ▶ : Pupitre joue, tu écoutes'
+      : etat.mode == 'tempo'
+        ? `Touche ▶ : le métronome bat, tu joues ${main}`
+        : `Touche ▶ et joue ${main}`,
     'aide',
   );
 }
@@ -491,6 +493,7 @@ function choisitMode() {
   if (mode != etat.mode) neuf = true;
   etat.mode = mode;
   for (const h of ['r', 'l']) presse($('h' + h), etat.mains[h]);
+  presse($('ecouter'), mode == 'ecoute');
   $('attend').setAttribute('aria-checked', String(mode == 'attente'));
   if (!etat.marche) ditConsigne();
 }
@@ -506,6 +509,21 @@ export function basculeAttente() {
   gardeReglages();
   choisitMode();
   if (etat.pret) auRepos();
+}
+
+let mainsAvant = null; // mains à rallumer en quittant l'écoute
+/** Pupitre joue tout, l'élève écoute. Un second toucher rend la main. */
+export function basculeEcoute() {
+  arreter();
+  if (ecouteSeule()) etat.mains = mainsAvant ?? { r: true, l: !$('hl').disabled };
+  else {
+    mainsAvant = etat.mains;
+    etat.mains = { r: false, l: false };
+  }
+  choisitMode();
+  if (!etat.pret) return;
+  allume(attendues(etat.position));
+  auRepos();
 }
 
 /** `pourcent` de la vitesse écrite. Pendant le jeu, la note en cours garde sa place. */
@@ -723,6 +741,8 @@ export function montreAffichage() {
   $('pg').replaceChildren(icone(a.trace));
   $('pg').setAttribute('aria-label', 'Affichage : ' + a.titre);
   $('jeu').classList.toggle('page', a.nom == 'partition');
+  // la consigne et le décompte doivent se voir même quand le clavier est caché
+  $(a.nom == 'partition' ? 'cmd' : 'stage').append($('info'));
   $('jeu').classList.toggle('clavier', a.nom == 'clavier');
 }
 export function changeAffichage() {

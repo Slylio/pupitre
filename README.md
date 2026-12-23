@@ -20,6 +20,7 @@ Au premier lancement, il télécharge 225 Mo ; ensuite, il marche sans internet.
 - `site/stock.js` : données gardées sur l'appareil (IndexedDB), file de conversion, sauvegarde
 - `site/installe.js`, `outils/sw.modele.js` : installation et mode hors ligne
 - `site/conv/`, `outils/python/` : lecture des PDF (homr dans Pyodide, modèles dans ONNX Runtime Web)
+- `site/exemples/`, `outils/exemples.py` : quatre morceaux libres de droits, ajoutés à la première ouverture
 - `outils/construire.py` : prépare les modèles, la liste des fichiers et le service worker
 
 ## Travailler dessus

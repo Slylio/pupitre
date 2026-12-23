@@ -2,7 +2,10 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
     <title>Pupitre</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="apple-touch-icon" href="icone-180.png" />
@@ -14,6 +17,7 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <div id="haut"></div>
     <main id="bib">
       <header>
         <h1>Pupitre</h1>
@@ -35,7 +39,8 @@
       <div id="dos"></div>
       <div id="rows"></div>
       <p id="pied">
-        <button id="sauve">Sauvegarder ma bibliothèque</button><a href="licences.html">Licences</a
+        <button id="sauve">Sauvegarder ma bibliothèque</button
+        ><button id="exemples" hidden>Ajouter les exemples</button><a href="licences.html">Licences</a
         ><span id="version"></span>
       </p>
     </main>
@@ -110,6 +115,13 @@
         </div>
         <div>
           <button class="b" id="saut" hidden>Passer</button>
+          <button class="b" id="ecouter" aria-pressed="false" aria-label="Écouter le morceau">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M4 9.500v5h3.500L12 18V6L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"
+              /></svg
+            ><span>Écouter</span>
+          </button>
           <button class="b" id="attend" role="switch" aria-checked="true">
             <i></i><span>M’attendre</span>
           </button>
