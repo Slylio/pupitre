@@ -116,12 +116,16 @@ onmessage = async ({ data: d }) => {
   } catch (e) {
     // « technique » : la page n'y est pour rien (modèle, mémoire, Python arrêté), un moteur neuf peut réussir
     const trace = String(e?.message || e),
-      memoire = /MemoryError|out of memory|out of bounds|unreachable|fatally failed/i.test(trace);
+      memoire = /MemoryError|out of memory|bad_alloc|allocat|out of bounds|unreachable|fatally failed/i.test(
+        trace,
+      );
     postMessage({
       id: d.id,
       erreur:
+        (memoire &&
+          'Il manque de la mémoire pour lire cette page. Ferme les autres applis, puis réessaie.') ||
         panne?.erreur ||
-        (memoire ? 'Il manque de la mémoire pour lire cette page.' : trace.trim().split('\n').pop()),
+        trace.trim().split('\n').pop(),
       trace,
       technique: !!panne || memoire,
       fatale: !!panne?.fatale,
