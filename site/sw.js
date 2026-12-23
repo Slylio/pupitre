@@ -1,6 +1,6 @@
 // Service worker : mode hors ligne, et en-têtes d'isolation qui permettent le calcul sur plusieurs cœurs.
 // Ce fichier est un modèle : outils/construire.py en tire site/sw.js.
-const V = 'pupitre-4b66a3b5f782';
+const V = 'pupitre-bfbd13dc9df4';
 const LOURD = 'pupitre-lourd';
 const LEGERS = ["LICENCE-AGPL.txt", "ecoute.js", "icone-180.png", "icone.png", "index.html", "installe.js", "js/api.js", "js/bibliotheque.js", "js/boucle.js", "js/clavier.js", "js/dialogue.js", "js/entrees.js", "js/etat.js", "js/lecteur.js", "js/partition.js", "js/principal.js", "js/reglages.js", "js/resultats.js", "js/son.js", "js/util.js", "licences.html", "manifest.json", "nouveautes.json", "stock.js", "style.css", "vendor/jszip.min.js", "vendor/opensheetmusicdisplay.min.js", "fichiers.json"];
 

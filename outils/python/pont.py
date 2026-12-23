@@ -67,7 +67,7 @@ def _tests(classes):
     y, x = np.mgrid[0:120, 0:160]; g = ((x * 7 + y * 13 + x * y) % 256).astype(np.uint8); b = ((x // 9 + y // 7) % 3 == 0).astype(np.uint8)
     pts = np.array([[10, 10], [60, 22], [55, 40], [8, 28], [30, 45], [41, 9]], np.int32).reshape(-1, 1, 2)
     essai("gris", lambda: h(cv2.cvtColor(np.stack([g, g[::-1], 255 - g], 2), cv2.COLOR_BGR2GRAY)))
-    essai("taille", lambda: h(cv2.resize(g, (77, 191)))); essai("seuil", lambda: h(cv2.threshold(g, 100, 255, 0)[1])); essai("otsu", lambda: cv2.threshold(g, 0, 255, 8)[0])
+    essai("taille", lambda: h(cv2.resize(g, (77, 191)))); essai("seuil", lambda: h(cv2.threshold(g, 100, 255, 0)[1])); essai("otsu", lambda: h(cv2.threshold(g, 0, 255, 8)[1]))
     essai("noyau", lambda: h(cv2.getStructuringElement(2, (5, 3)))); essai("ouvre", lambda: h(cv2.morphologyEx(b, 2, np.ones((3, 3), np.uint8)))); essai("dilate", lambda: h(cv2.dilate(b, np.ones((1, 5), np.uint8), iterations=2)))
     essai("flou", lambda: h(cv2.blur(g, (7, 7)))); essai("filtre", lambda: h(cv2.filter2D(g, -1, np.array([[0, 1, 0], [1, -4, 1], [0, 1, 0]])))); essai("clahe", lambda: h(cv2.createCLAHE(1.0, (8, 8)).apply(g)))
     essai("contours", lambda: [len(cv2.findContours(b, 3, 2)[0]), h(np.concatenate(cv2.findContours(b, 3, 2)[0]))])

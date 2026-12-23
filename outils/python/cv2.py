@@ -75,8 +75,8 @@ def resize(a, size, dst=None, fx=0, fy=0, interpolation=INTER_LINEAR):
 
 def threshold(a, t, mx, typ):
     s, d = _m(a), _c.Mat.new()
-    v = _c.threshold(s, d, float(t), float(mx), typ); s.delete()
-    return v, _im(d)
+    _c.threshold(s, d, float(t), float(mx), typ); s.delete()
+    return float(t), _im(d)  # homr n'utilise pas le seuil trouvé par Otsu
 
 
 def getStructuringElement(shape, size):
@@ -137,18 +137,104 @@ def _m2(p):
     d, T = _D[p.dtype.name]; m = _c.Mat.new(p.shape[0], 1, d + 8); t = T.new(p.size); t.assign(p.reshape(-1)); js.cvEcrit(m, t); return m
 
 
-def _rr(r): return (r.center.x, r.center.y), (r.size.width, r.size.height), r.angle
+def _calipers(P):
+    """cv::minAreaRect, même algorithme. OpenCV n'est plus appelé : Safari sur iPad abîme les nombres à virgule qu'il renvoie."""
+    n = len(P); V = []; L = []
+    for i in range(n):
+        x, y = P[i]; u, v = P[(i + 1) % n]; V.append((u - x, v - y)); L.append(1 / math.hypot(u - x, v - y))
+    X = [p[0] for p in P]; Y = [p[1] for p in P]
+    seq = [Y.index(min(Y)), X.index(max(X)), Y.index(max(Y)), X.index(min(X))]
+    ax, ay = V[-1]; a = b = 0.
+    for u, v in V:
+        c = ax * v - ay * u
+        if c: a = 1. if c > 0 else -1.; break
+        ax, ay = u, v
+    mini = math.inf; out = None
+    for _ in range(n):
+        s0, s1, s2, s3 = (V[i] for i in seq)
+        d = (a * s0[0] + b * s0[1], -b * s1[0] + a * s1[1], -a * s2[0] - b * s2[1], b * s3[0] - a * s3[1])
+        c = [np.float32(e * L[i]) for e, i in zip(d, seq)]; k = c.index(max(c)); i = seq[k]
+        u, v = V[i][0] * L[i], V[i][1] * L[i]
+        a, b = ((u, v), (v, -u), (-u, -v), (-v, u))[k]
+        seq[k] = (i + 1) % n
+        p0, p1, p2, p3 = (P[j] for j in seq)
+        w = (p1[0] - p3[0]) * a + (p1[1] - p3[1]) * b; h = -(p2[0] - p0[0]) * b + (p2[1] - p0[1]) * a
+        if np.float32(w * h) <= mini: mini = np.float32(w * h); out = (a, b, w, h, p3, p0)
+    a, b, w, h, g, m = out
+    c1 = a * g[0] + b * g[1]; c2 = -b * m[0] + a * m[1]; q = a * a + b * b
+    x, y = (c1 * a - c2 * b) / q, (a * c2 + b * c1) / q
+    return (x + (a * w - b * h) / 2, y + (b * w + a * h) / 2), (abs(w), abs(h)), math.degrees(math.atan2(b * w, a * w))
+
+
 def minAreaRect(p):
-    m = _pts(p); r = _c.minAreaRect(m); m.delete()
-    (cx, cy), (w, h), a = _rr(r)
-    # opencv.js 4.12 et cv2 4.13 peuvent choisir l'autre côté : même rectangle, angle ramené dans [0, 90]
-    if a <= 0: a += 90; w, h = h, w
-    if a > 90: a -= 90; w, h = h, w
-    return (cx, cy), (w, h), a
+    P = [tuple(x) for x in convexHull(p).reshape(-1, 2).astype(float).tolist()]
+    if len(P) > 2: (cx, cy), (w, h), a = _calipers(P)
+    elif len(P) == 2:
+        (x, y), (u, v) = P; cx, cy, w, h, a = (x + u) / 2, (y + v) / 2, math.hypot(u - x, v - y), 0., math.degrees(math.atan2(v - y, u - x))
+    else: (cx, cy), w, h, a = P[0], 0., 0., 0.
+    # même rectangle décrit par l'un ou l'autre côté : angle ramené dans ]0, 90]
+    a = float(np.float32(a))
+    while a <= 0: a += 90; w, h = h, w
+    while a > 90: a -= 90; w, h = h, w
+    f = lambda v: float(np.float32(v))
+    return (f(cx), f(cy)), (f(w), f(h)), f(a)
+
+
+def _ellipse5(d, k):
+    """cv::fitEllipseDirect (Halir et Flusser), qu'OpenCV emploie quand il n'y a que cinq points."""
+    x, y = d[:, 0].astype(float) * k, d[:, 1].astype(float) * k
+    D1 = np.stack([x * x, x * y, y * y], 1); D2 = np.stack([x, y, np.ones(len(x))], 1)
+    S3 = D2.T @ D2
+    if abs(np.linalg.det(S3)) < 1e-9: return None
+    T = -np.linalg.solve(S3, D2.T @ D1); M = D1.T @ D1 + (D1.T @ D2) @ T
+    w, v = np.linalg.eig(np.stack([M[2] / 2, -M[1], M[0] / 2])); v = np.real(v)
+    c = 4 * v[0] * v[2] - v[1] ** 2
+    if not (c > 0).any(): return None
+    A, B, C = v[:, int(np.argmax(c))]; D, E, F = T @ np.array([A, B, C])
+    if A < 0: A, B, C, D, E, F = -A, -B, -C, -D, -E, -F
+    q = 4 * A * C - B * B; x0, y0 = (B * E - 2 * C * D) / q, (B * D - 2 * A * E) / q
+    f = -(F + (D * x0 + E * y0) / 2); r = math.hypot(A - C, B)
+    if f <= 0 or A + C - r <= 0: return None
+    petit, grand = 2 * math.sqrt(2 * f / (A + C + r)), 2 * math.sqrt(2 * f / (A + C - r))
+    # le grand axe suit la direction où la forme quadratique est la plus faible
+    ang = (math.degrees(.5 * math.atan2(B, A - C)) + 180) % 180
+    return x0 / k, y0 / k, petit / k, grand / k, ang
+
+
 def fitEllipse(p):
-    m = _pts(p)
-    try: return _rr(_c.fitEllipse(m))
-    finally: m.delete()
+    """cv::fitEllipse (moindres carrés), même méthode."""
+    p = np.asarray(p, dtype=np.float32).reshape(-1, 2); n = len(p)
+    if n < 5: raise error("fitEllipse : moins de 5 points")
+    c = p.sum(0, dtype=np.float32) / np.float32(n); d = (p - c).astype(np.float32)
+    s = float(np.abs(d).astype(float).sum()); e = 1.1920929e-07; k = 100. / max(s, e)
+    if n == 5:
+        r = _ellipse5(d, k)
+        if r: return (float(np.float32(r[0] + c[0])), float(np.float32(r[1] + c[1]))), (float(np.float32(r[2])), float(np.float32(r[3]))), float(np.float32(r[4]))
+    def systeme(q):
+        x, y = q[:, 0].astype(float) * k, q[:, 1].astype(float) * k
+        return np.stack([-x * x, -y * y, -x * y, x, y], 1)
+    A = systeme(d); u, w, vt = np.linalg.svd(A, full_matrices=False)
+    if w[0] * e > w[4]:  # points alignés ou trop symétriques : OpenCV les écarte d'un rien
+        r = np.float32(s / (n * 2) * 1e-3); i = np.arange(n)
+        d = (d + np.stack([((i & 1) * 2 - 1) * r, ((i & 2) - 1) * r], 1)).astype(np.float32)
+        A = systeme(d); u, w, vt = np.linalg.svd(A, full_matrices=False)
+    def resous(u, w, vt, b):
+        inv = np.where(w > 2 * np.finfo(float).eps * w.sum(), 1 / np.where(w == 0, 1, w), 0); return vt.T @ (inv * (u.T @ b))
+    g = resous(u, w, vt, np.full(n, 10000.))
+    x0, y0 = resous(*np.linalg.svd(np.array([[2 * g[0], g[2]], [g[2], 2 * g[1]]])), g[3:5])
+    x, y = d[:, 0].astype(float) * k - x0, d[:, 1].astype(float) * k - y0
+    g = resous(*np.linalg.svd(np.stack([x * x, y * y, x * y], 1), full_matrices=False), np.ones(n))
+    t = -.5 * math.atan2(g[2], g[1] - g[0]); m = 1e-8
+    q = g[2] / math.sin(-2 * t) if abs(g[2]) > m else g[1] - g[0]
+    a, b = abs(g[0] + g[1] - q), abs(g[0] + g[1] + q)
+    if a > m: a = math.sqrt(2 / a)
+    if b > m: b = math.sqrt(2 / b)
+    f = lambda v: float(np.float32(v))
+    a, b, ang = f(a * 2 / k), f(b * 2 / k), 0.
+    if a > b: a, b, ang = b, a, f(90 + t * 180 / math.pi)
+    if ang < -180: ang += 360
+    if ang > 360: ang -= 360
+    return (f(np.float32(x0 / k) + c[0]), f(np.float32(y0 / k) + c[1])), (a, b), ang
 
 
 def boxPoints(box):
