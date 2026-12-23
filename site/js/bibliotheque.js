@@ -139,7 +139,9 @@ function ficheMorceau(chemin) {
 }
 function touche(m) {
   if (m.etat == 'pret') ouvrir(m);
-  else toast(m.etat == 'erreur' ? m.message : "La conversion n'est pas finie.");
+  else if (m.etat == 'erreur')
+    boite('Conversion impossible', 'Fermer', creer('p', { textContent: m.message }));
+  else toast("La conversion n'est pas finie.");
 }
 
 function ficheDossier(chemin) {

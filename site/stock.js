@@ -174,6 +174,11 @@
   // Petit appareil : moins de fils, et un moteur neuf à chaque page. Lent, mais la mémoire reste basse.
   const petit = () => navigator.deviceMemory <= 4 || Math.min(screen.width, screen.height) < 600;
   let menage = petit();
+  // Certains appareils calculent faux à plusieurs fils : une fois repéré, on reste à un seul.
+  let unFil = false;
+  try {
+    unFil = localStorage.getItem('pupitre-fils') == '1';
+  } catch {}
   async function moteur() {
     if (F) return F;
     const L = await (await fetch('modeles/liste.json')).json();
@@ -213,7 +218,9 @@
       {
         init: 1,
         modeles: L,
-        fils: multi ? Math.max(1, Math.min(menage ? 2 : 4, (navigator.hardwareConcurrency || 2) - 1)) : 1,
+        fils: multi
+          ? Math.max(1, Math.min(unFil ? 1 : menage ? 2 : 4, (navigator.hardwareConcurrency || 2) - 1))
+          : 1,
         port: ch.port1,
       },
       [ch.port1],
@@ -264,7 +271,7 @@
       try {
         const f = await moteur(),
           r = await f.dit({ i, pixels: new Uint8Array(px), w, h, avant }, [px]);
-        return r == 'vide' ? { vide: true } : { xml: r };
+        return r.startsWith('vide') ? { vide: true, vu: JSON.parse(r.slice(4) || 'null') } : { xml: r };
       } catch (e) {
         console.error('page', i + 1, e);
         if (!e.technique) return { ratee: true };
@@ -275,6 +282,15 @@
       }
     }
   }
+
+  // Ce que le modèle a vu, en une ligne à recopier ou à photographier.
+  const explique = L =>
+    L.slice(0, 3)
+      .map(
+        v =>
+          `encre ${v.encre} %, ${v.taille}, zones ${v.lues}/${v.zones}, portées ${v.portee}, notes ${v.tetes}, clés ${v.cles}`,
+      )
+      .join(' ; ');
 
   // Chaque page lue est gardée sous « id:pages » : une conversion coupée reprend où elle en était.
   let encours = null,
@@ -304,22 +320,49 @@
       encours = m.id;
       P = await pages(await data(m.id + ':src'), m.type);
       if (!m.vignette) await modif(m.id, { vignette: await vignette(P) });
-      for (let i = 0; i < P.n; i++) {
-        if (faites[i]) continue;
-        if (!(await lit(m.id))) return; // supprimé entre-temps
-        etat[m.id] = { etat: 'conversion', page: i + 1, pages: P.n };
-        let avant = null;
-        for (let j = i - 1; j >= 0 && !avant; j--) avant = faites[j].xml;
-        faites[i] = await lisPage(P, i, avant);
-        await modif(m.id, { essais: 1 }, d => d.put(faites, cle));
-        // d'une page à l'autre, la mémoire des fils ne redescend jamais : on les renouvelle
-        let reste = false;
-        for (let j = i + 1; j < P.n; j++) reste ||= !faites[j];
-        if (++compte >= (menage ? 1 : 3) && reste) eteint();
+      const litTout = async () => {
+        for (let i = 0; i < P.n; i++) {
+          if (faites[i]) continue;
+          if (!(await lit(m.id))) return false; // supprimé entre-temps
+          etat[m.id] = { etat: 'conversion', page: i + 1, pages: P.n };
+          let avant = null;
+          for (let j = i - 1; j >= 0 && !avant; j--) avant = faites[j].xml;
+          faites[i] = await lisPage(P, i, avant);
+          await modif(m.id, { essais: 1 }, d => d.put(faites, cle));
+          // d'une page à l'autre, la mémoire des fils ne redescend jamais : on les renouvelle
+          let reste = false;
+          for (let j = i + 1; j < P.n; j++) reste ||= !faites[j];
+          if (++compte >= (menage ? 1 : 3) && reste) eteint();
+        }
+        return true;
+      };
+      if (!(await litTout())) return;
+      // De l'encre mais aucune portée nulle part : le calcul à plusieurs fils est peut-être faux ici.
+      const vues = () => Array.from({ length: P.n }, (_, i) => faites[i]?.vu).filter(Boolean),
+        rien = () => !Object.values(faites).some(p => p.xml);
+      let avant = '';
+      if (rien() && !unFil && vues().some(v => v.encre > 0.05)) {
+        avant = explique(vues());
+        unFil = true;
+        eteint();
+        for (const i in faites) if (faites[i].vide) delete faites[i];
+        if (!(await litTout())) return;
+        if (rien()) unFil = false;
+        else
+          try {
+            localStorage.setItem('pupitre-fils', '1');
+          } catch {}
       }
       const L = Array.from({ length: P.n }, (_, i) => faites[i]),
         lues = L.filter(p => p.xml);
-      if (!lues.length) throw Error(L.find(p => p.panne)?.panne || 'Aucune portée trouvée dans ce fichier.');
+      if (!lues.length)
+        throw Error(
+          L.find(p => p.panne)?.panne ||
+            'Aucune portée trouvée dans ce fichier.' +
+              (vues().length
+                ? ` Diagnostic à envoyer : ${avant && avant + ' / 1 fil : '}${explique(vues())}`
+                : ''),
+        );
       const relie = async () => (await moteur()).dit({ fin: 1, pages: JSON.stringify(lues.map(p => p.xml)) });
       const r = JSON.parse(
           await relie().catch(e => {
