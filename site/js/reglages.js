@@ -71,6 +71,23 @@ function choixDesNoms() {
   return ligne('Nom des notes', null, groupe);
 }
 
+// À l'essai : « Convertie en … » dans le menu du morceau dit si le temps y gagne.
+function reglagePuce() {
+  const { possible, voulue, regle } = window.API.puce;
+  if (!possible) return [];
+  const b = creer('button', {
+    className: 'sw',
+    role: 'switch',
+    'aria-label': 'Puce graphique',
+    'aria-checked': String(voulue()),
+    onclick() {
+      regle(!voulue());
+      b.setAttribute('aria-checked', String(voulue()));
+    },
+  });
+  return [ligne('Puce graphique (à l’essai)', 'Pour convertir plus vite. Télécharge 18 Mo', b)];
+}
+
 export function montreReglages() {
   arreter();
   let attente;
@@ -81,6 +98,7 @@ export function montreReglages() {
     interrupteur('Décompte', 'Une mesure avant de partir', 'decompte'),
     interrupteur('Métronome', 'Sauf quand Pupitre t’attend', 'metro'),
     interrupteur('Accords souples', 'Tolère une note mal entendue dans un accord', 'souple'),
+    ...reglagePuce(),
     curseur(
       'Sensibilité du micro',
       'À droite, il réagit à un jeu plus doux',

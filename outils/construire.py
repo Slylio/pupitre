@@ -96,13 +96,15 @@ def modeles() -> None:
         neuf.mkdir()
         decodeur = next(HOMR.rglob("decoder_*.onnx"))
         boucle = t / "decodeur_boucle.onnx"
+        rapide = t / "decodeur_rapide.onnx"
         subprocess.run([sys.executable, ICI / "boucle_decodeur.py", decodeur, boucle], check=True)
-        for f in [*(x for x in sorted(HOMR.rglob("*.onnx")) if x != decodeur), boucle]:
+        subprocess.run([sys.executable, ICI / "decodeur_rapide.py", boucle, rapide], check=True)
+        for f in [*(x for x in sorted(HOMR.rglob("*.onnx")) if x != decodeur), rapide]:
             contenu, morceaux = f.read_bytes(), []
             for i in range(0, len(contenu), PAQUET):
                 morceaux.append(f"{f.stem.split('-')[0]}.{i // PAQUET}.bin")
                 (neuf / morceaux[-1]).write_bytes(contenu[i : i + PAQUET])
-            index[decodeur.name if f == boucle else f.name] = {"taille": len(contenu), "parts": morceaux}
+            index[decodeur.name if f == rapide else f.name] = {"taille": len(contenu), "parts": morceaux}
         (neuf / "liste.json").write_text(json.dumps(index, indent=1))
         neuf.chmod(0o755)
         if dossier.exists():
@@ -124,7 +126,7 @@ def listes() -> None:
         return f.relative_to(SITE).as_posix()
 
     # conv/ est avec les lourds : code de conversion et modèles changent toujours ensemble.
-    lourds_dans = ("conv/", "modeles/", "piano/", "vendor/pyodide/", "vendor/ort/", "vendor/pdfjs/", "vendor/opencv")
+    lourds_dans = ("conv/", "modeles/", "piano/", "vendor/pyodide/", "vendor/ort/", "vendor/ort-gpu/", "vendor/pdfjs/", "vendor/opencv")
     tout = [
         f
         for f in sorted(SITE.rglob("*"))
@@ -133,6 +135,9 @@ def listes() -> None:
     lourds = [f for f in tout if rel(f).startswith(lourds_dans)]
     legers = [f for f in tout if f not in lourds] + [SITE / "fichiers.json"]
     fiches = [{"u": rel(f), "t": f.stat().st_size, "h": empreinte([f])} for f in lourds]
+    for x in fiches:  # réservés aux appareils qui ont une puce graphique utilisable (voir installe.js)
+        if x["u"].startswith("vendor/ort-gpu/"):
+            x["gpu"] = 1
     (SITE / "fichiers.json").write_text(json.dumps({"fichiers": fiches}))
     sw = (ICI / "sw.modele.js").read_text(encoding="utf-8")
     sw = sw.replace("__VERSION__", empreinte(legers)).replace("__LEGERS__", json.dumps([rel(f) for f in legers]))

@@ -1,10 +1,8 @@
 {
-  "id": "7",
+  "id": "8",
   "points": [
-    "Quatre morceaux pour essayer, du débutant à l'expert : « Ajouter les exemples », en bas de la bibliothèque.",
-    "La note à jouer et les morceaux nouveaux se voient mieux.",
-    "Nouveau bouton « Écouter » : Pupitre joue le morceau.",
-    "En partition seule, ▶ montre le décompte et la note à jouer.",
-    "Le voile flou en haut de l'écran et le zoom au double toucher sont corrigés."
+    "La lecture des notes est plus rapide pendant la conversion.",
+    "« … » sur un morceau dit en combien de temps il a été converti.",
+    "À l'essai, dans les réglages d'un morceau : utiliser la puce graphique, si l'appareil le permet."
   ]
 }

@@ -179,15 +179,66 @@
   try {
     unFil = localStorage.getItem('pupitre-fils') == '1';
   } catch {}
+
+  // Puce graphique : ce que l'appareil a montré (verdict par modèle, pannes, arrêts de l'appli) est gardé ici.
+  // Une mise à jour du système ou d'onnxruntime remet l'essai à zéro. « ?gpu=force » sert aux essais : il accepte
+  // une puce simulée, même lente ; « ?gpu=non » s'en passe.
+  const CLE_GPU = 'pupitre-gpu',
+    VERSION_GPU = 'ort-1.31.1 ' + navigator.userAgent,
+    choixGpu = new URLSearchParams(location.search).get('gpu');
+  let gpu = { choix: {}, pannes: 0, arrets: 0 },
+    sansGpu = false; // l'appli ou le moteur vient de tomber : ce morceau finit sans la puce
+  try {
+    const g = JSON.parse(localStorage.getItem(CLE_GPU));
+    if (g?.version == VERSION_GPU) gpu = g;
+  } catch {}
+  const gardeGpu = o => {
+    gpu = { ...gpu, ...o, version: VERSION_GPU };
+    try {
+      localStorage.setItem(CLE_GPU, JSON.stringify(gpu));
+    } catch {}
+  };
+  // Réglage « Puce graphique », éteint au départ : aucun gain n'est encore prouvé sur un vrai appareil.
+  const puceVoulue = () => {
+    try {
+      return localStorage.getItem('pupitre-puce') == '1';
+    } catch {
+      return false;
+    }
+  };
+  async function reglageGpu() {
+    if (!navigator.gpu || !('Suspending' in WebAssembly) || sansGpu || gpu.arrets >= 2 || choixGpu == 'non')
+      return null;
+    const forcer = choixGpu == 'force';
+    if (!forcer && !puceVoulue()) return null;
+    if (!forcer && !(await window.PUPITRE_INSTALLE?.gpu())) return null; // fichiers pas encore reçus
+    return { choix: gpu.choix, pannes: gpu.pannes, pages: menage ? 1 : 3, forcer };
+  }
+  let bilan = {}; // pour le morceau en cours : « segnet gpu » : { n, ms }
+  const puceServie = () => Object.keys(bilan).some(k => k.endsWith(' gpu'));
   async function moteur() {
     if (F) return F;
     const L = await (await fetch('modeles/liste.json')).json();
     for (const k in L) L[k].parts = L[k].parts.map(p => new URL('modeles/' + p, document.baseURI).href);
+    const reglage = await reglageGpu();
     const multi = self.crossOriginIsolated && typeof SharedArrayBuffer != 'undefined',
       ch = new MessageChannel(),
       o = new Worker('conv/ort-fil.js', { type: 'module' }),
       c = new Worker('conv/conv-fil.js', { type: 'module' });
     const f = { o, c, n: 0, att: {} };
+    o.onmessage = ({ data: d }) => {
+      if (d.temps) {
+        const [modele, mode, ms] = d.temps,
+          b = (bilan[modele + ' ' + mode] ??= { n: 0, ms: 0 });
+        b.n++;
+        b.ms += Math.round(ms);
+      }
+      // effacé en fin de morceau : s'il reste, l'appli s'est arrêtée pendant que la puce servait
+      if (d.puce) gardeGpu({ actif: (f.puce = true) });
+      // iOS retire la puce aux applis passées derrière : ce n'est pas une panne
+      if (d.gpu) gardeGpu(cachee ? { ...d.gpu, pannes: gpu.pannes } : d.gpu);
+      if (d.essai) console.info('Essai de la puce graphique', JSON.stringify(d.essai));
+    };
     const technique = (m, plus) => Object.assign(Error(m), { technique: true, ...plus });
     const meurt = m => {
       for (const k in f.att) f.att[k][1](technique(m));
@@ -222,6 +273,7 @@
           ? Math.max(1, Math.min(unFil ? 1 : menage ? 2 : 4, (navigator.hardwareConcurrency || 2) - 1))
           : 1,
         port: ch.port1,
+        gpu: reglage,
       },
       [ch.port1],
     );
@@ -278,7 +330,7 @@
         eteint(); // mémoire pleine ou fil mort : on repart d'un moteur neuf
         if (e.fatale) throw e;
         if (essai == 2) return { ratee: true, panne: e.message };
-        menage = true;
+        menage = sansGpu = true;
       }
     }
   }
@@ -294,7 +346,8 @@
 
   // Chaque page lue est gardée sous « id:pages » : une conversion coupée reprend où elle en était.
   let encours = null,
-    boucle = null;
+    boucle = null,
+    cachee = false; // l'appli est passée derrière : la durée mesurée ne voudrait rien dire
   async function convertit(m) {
     const cle = m.id + ':pages',
       faites = (await data(cle)) || {},
@@ -305,7 +358,14 @@
       };
     let P;
     menage = petit() || m.essais > 0; // l'appli s'est arrêtée pendant ce morceau : on ménage la mémoire
-    if (menage) eteint();
+    sansGpu = m.essais > 0;
+    if (sansGpu && gpu.actif) gardeGpu({ arrets: (gpu.arrets || 0) + 1, actif: false });
+    if (menage || sansGpu) eteint();
+    const debut = Date.now(),
+      entiere = !Object.keys(faites).length; // sinon la durée ne dirait rien
+    bilan = {};
+    if (F?.puce) gardeGpu({ actif: true });
+    cachee = document.visibilityState != 'visible';
     try {
       if ((m.essais || 0) >= 2) {
         // l'appli s'est arrêtée deux fois sur cette page : on la saute, sauf si la précédente a fait pareil
@@ -337,18 +397,25 @@
         return true;
       };
       if (!(await litTout())) return;
-      // De l'encre mais aucune portée nulle part : le calcul à plusieurs fils est peut-être faux ici.
+      // De l'encre mais aucune portée nulle part : le calcul à plusieurs fils, ou sur la puce, est peut-être faux ici.
       const vues = () => Array.from({ length: P.n }, (_, i) => faites[i]?.vu).filter(Boolean),
         rien = () => !Object.values(faites).some(p => p.xml);
       let avant = '';
-      if (rien() && !unFil && vues().some(v => v.encre > 0.05)) {
+      if (rien() && (!unFil || puceServie()) && vues().some(v => v.encre > 0.05)) {
+        const parPuce = puceServie(),
+          filAvant = unFil;
         avant = explique(vues());
-        unFil = true;
+        unFil = sansGpu = true;
         eteint();
         for (const i in faites) if (faites[i].vide) delete faites[i];
         if (!(await litTout())) return;
-        if (rien()) unFil = false;
-        else
+        if (rien()) unFil = filAvant;
+        else if (parPuce) {
+          // la puce d'abord : si les fils sont aussi en cause, le prochain morceau le montrera
+          unFil = filAvant;
+          gardeGpu({ choix: { segnet: 'cpu', encoder: 'cpu' } });
+          eteint();
+        } else
           try {
             localStorage.setItem('pupitre-fils', '1');
           } catch {}
@@ -371,10 +438,18 @@
             return relie();
           }),
         ),
-        ratees = L.flatMap((p, i) => (p.xml ? [] : [i + 1]));
+        ratees = L.flatMap((p, i) => (p.xml ? [] : [i + 1])),
+        temps =
+          entiere && !cachee
+            ? {
+                s: Math.round((Date.now() - debut) / 1000),
+                gpu: puceServie(),
+              }
+            : undefined;
+      console.info('Temps par modèle', JSON.stringify(bilan));
       await modif(
         m.id,
-        { etat: 'pret', suspectes: r.suspectes, pages_ratees: ratees, essais: 0, message: '' },
+        { etat: 'pret', suspectes: r.suspectes, pages_ratees: ratees, essais: 0, message: '', temps },
         d => {
           d.put(r.xml, m.id + ':xml');
           d.delete(cle);
@@ -391,6 +466,7 @@
         );
     } finally {
       encours = null;
+      if (gpu.actif) gardeGpu({ actif: false });
       P?.fin();
       delete etat[m.id];
     }
@@ -406,6 +482,7 @@
   document.addEventListener('visibilitychange', () => {
     const vu = document.visibilityState == 'visible';
     if (vu && boucle) eveille();
+    if (!vu) cachee = true;
     // une appli fermée en arrière-plan n'est pas une page qui fait planter
     if (encours) modif(encours, { essais: vu ? 1 : 0 }).catch(() => {});
   });
@@ -865,8 +942,22 @@
   API.diagnostic = async id => {
     const p = await data(id + ':pages');
     if (!p) return null;
-    const j = { appareil: navigator.userAgent, coeurs: navigator.hardwareConcurrency, pages: p };
+    const j = { appareil: navigator.userAgent, coeurs: navigator.hardwareConcurrency, gpu, pages: p };
     return new File([JSON.stringify(j)], 'diagnostic-pupitre.txt', { type: 'text/plain' });
   };
   API.enCours = 0;
+  API.puce = {
+    possible: !!navigator.gpu && 'Suspending' in WebAssembly,
+    voulue: puceVoulue,
+    /** L'allumer refait l'essai de l'appareil à neuf. Sert dès le morceau suivant. */
+    regle(oui) {
+      try {
+        localStorage.setItem('pupitre-puce', oui ? '1' : '0');
+      } catch {}
+      if (oui) {
+        gardeGpu({ choix: {}, pannes: 0, arrets: 0 });
+        window.PUPITRE_INSTALLE?.prendGpu();
+      }
+    },
+  };
 }

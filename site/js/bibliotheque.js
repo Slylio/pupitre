@@ -329,6 +329,11 @@ function menu(source, estDossier, nom) {
     });
     lignes.push(creer('p', { textContent: 'Niveau' }), niveaux);
   }
+  if (m?.temps) {
+    const { s, gpu } = m.temps,
+      duree = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+    lignes.push(creer('p', { textContent: `Convertie en ${duree}${gpu ? ' · GPU' : ''}` }));
+  }
   if (m?.source)
     lignes.push(
       bouton("Voir l'original", () => {

@@ -22,10 +22,14 @@
   // Le contrôle a lieu plus bas ; s'il est impossible, on laisse la conversion passer par le réseau.
   let controle,
     propose,
+    gpuPret = () => false,
+    completeGpu = () => {},
     enTelechargement = false;
   const verifie = new Promise(ok => (controle = ok));
   window.PUPITRE_INSTALLE = {
     complet: () => verifie.then(v => !v || v()),
+    gpu: () => verifie.then(() => gpuPret()), // les fichiers de la puce graphique sont-ils là ?
+    prendGpu: () => verifie.then(() => completeGpu()), // réglage allumé : on va chercher ce qu'il faut
     requis: () => verifie.then(() => propose?.()),
   };
   const lire = k => {
@@ -178,20 +182,36 @@
   const ACTIF = new URL('actif.json', document.baseURI).href,
     C = await caches.open('pupitre-lourd'),
     adresse = u => new URL(u, document.baseURI).href;
-  let L;
+  let L, Lgpu;
   try {
-    L = (await (await fetch('fichiers.json')).json()).fichiers;
+    const tout = (await (await fetch('fichiers.json')).json()).fichiers;
+    L = tout.filter(f => !f.gpu);
+    Lgpu = tout.filter(f => f.gpu); // 18 Mo, seulement pour les appareils dont la puce peut servir
   } catch (e) {
     console.error(e);
     controle();
     API.file();
     return;
   }
-  const lot = Object.fromEntries(L.map(f => [adresse(f.u), f.h])),
-    range = f => adresse(f.u) + '?h=' + f.h;
+  const range = f => adresse(f.u) + '?h=' + f.h;
   let actif = await (await C.match(ACTIF))?.json();
   const ancienne = actif,
-    manque = [];
+    manque = [],
+    manqueGpu = [];
+  for (const f of Lgpu) if (!(await C.match(range(f)))) manqueGpu.push(f);
+  gpuPret = () => Lgpu.length > 0 && Lgpu.every(f => actif?.[adresse(f.u)] == f.h);
+  const puce = async () => {
+    if (!API.puce?.voulue() || !('Suspending' in WebAssembly)) return false; // la variante employée en a besoin (voir gpu-fil.js)
+    try {
+      const a = await Promise.race([
+        navigator.gpu?.requestAdapter(),
+        new Promise(ok => setTimeout(ok, 3000)), // certains pilotes ne répondent jamais
+      ]);
+      return !!a && !(a.info?.isFallbackAdapter ?? a.isFallbackAdapter);
+    } catch {
+      return false;
+    }
+  };
   for (const f of L) {
     if (await C.match(range(f))) continue;
     // fichiers reçus par une version plus ancienne, rangés sans empreinte dans l'adresse
@@ -201,11 +221,14 @@
       await C.delete(adresse(f.u));
     } else manque.push(f);
   }
+  // première installation : tout vient d'un coup, sous la même barre de progression
+  if (!actif && manqueGpu.length && (await puce())) manque.push(...manqueGpu.splice(0));
   const bascule = async () => {
+    const lot = Object.fromEntries((manqueGpu.length ? L : [...L, ...Lgpu]).map(f => [adresse(f.u), f.h]));
     const va = async () => {
       await C.put(ACTIF, new Response(JSON.stringify(lot)));
       actif = lot;
-      const garde = new Set([ACTIF, ...L.map(range)]);
+      const garde = new Set([ACTIF, ...L.map(range), ...Lgpu.map(range)]);
       for (const r of await C.keys()) if (!garde.has(r.url)) await C.delete(r);
     };
     // jamais pendant une conversion, qui lit ses modèles au fur et à mesure
@@ -278,13 +301,30 @@
     }
     enTelechargement = false;
   };
+  // Appareil déjà installé : les fichiers de la puce viennent sans bruit, et servent dès le morceau suivant.
+  completeGpu = async () => {
+    const reseau = navigator.connection;
+    if (!manqueGpu.length || enTelechargement || reseau?.saveData || reseau?.type == 'cellular') return;
+    if (!(await puce())) return;
+    enTelechargement = true;
+    try {
+      while (manqueGpu.length) {
+        await recoit(manqueGpu[0], () => {});
+        manqueGpu.shift();
+      }
+      await bascule();
+    } catch (e) {
+      console.error(e); // sans eux, tout marche en wasm
+    }
+    enTelechargement = false;
+  };
   const telecharge = async () => {
     if (enTelechargement) return;
     enTelechargement = true;
     const b = el('span', { className: 'bar' }, el('i')),
       t = el('p'),
       h = el('h1', { textContent: actif ? 'Mise à jour de Pupitre' : 'Préparation de Pupitre' }),
-      tot = somme(L);
+      tot = somme(L) + (manque.some(f => f.gpu) ? somme(Lgpu) : 0);
     dit(
       h,
       el('p', {
@@ -352,11 +392,13 @@
       el('button', { className: 'b s', textContent: 'Plus tard', onclick: () => (I.hidden = true) }),
     );
   };
-  if (!manque.length && (!actif || L.some(f => actif[adresse(f.u)] != f.h)))
+  const recus = manqueGpu.length ? L : [...L, ...Lgpu];
+  if (!manque.length && (!actif || recus.some(f => actif[adresse(f.u)] != f.h)))
     await bascule().catch(e => console.error(e));
   controle(() => !!actif);
   if (!manque.length) annonce(!!ancienne);
   else if (actif && somme(manque) < 5e6) await majDiscrete();
   else propose();
   if (actif) API.file(); // l'ancien lot reste utilisable en attendant le nouveau
+  if (actif && !manque.length) completeGpu();
 })();

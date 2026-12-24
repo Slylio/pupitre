@@ -20,6 +20,9 @@ Au premier lancement, il télécharge 225 Mo ; ensuite, il marche sans internet.
 - `site/stock.js` : données gardées sur l'appareil (IndexedDB), file de conversion, sauvegarde
 - `site/installe.js`, `outils/sw.modele.js` : installation et mode hors ligne
 - `site/conv/`, `outils/python/` : lecture des PDF (homr dans Pyodide, modèles dans ONNX Runtime Web)
+- `site/conv/gpu.js`, `gpu-fil.js`, `site/vendor/ort-gpu/` : les deux gros modèles d'image sur la puce graphique
+  (WebGPU et JSPI : Safari 27, Chrome 137), si un essai sur l'appareil la montre juste et plus rapide. Ces 18 Mo ne
+  sont téléchargés que si on allume « Puce graphique » dans les réglages (éteint au départ). `?gpu=non` s'en passe, `?gpu=force` accepte une puce simulée.
 - `site/exemples/`, `outils/exemples.py` : quatre morceaux libres de droits, ajoutés à la première ouverture
 - `outils/construire.py` : prépare les modèles, la liste des fichiers et le service worker
 

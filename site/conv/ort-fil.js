@@ -1,26 +1,10 @@
-// Fil des modèles : reçoit des tenseurs, exécute, répond.
+// Fil des modèles : reçoit des tenseurs, exécute, répond. Les deux gros modèles d'image passent sur la puce
+// graphique quand elle rend le même résultat plus vite (voir gpu.js) ; tout le reste est calculé en wasm.
+import './memoire.js';
 import * as ort from '../vendor/ort/ort.wasm.min.mjs';
+import { Gpu } from './gpu.js';
 ort.env.wasm.wasmPaths = new URL('../vendor/ort/', import.meta.url).href;
-// Une mémoire partagée entre fils est réservée d'avance, jusqu'à son plafond. onnxruntime demande 4 Go :
-// iPad et téléphones refusent. On propose des plafonds de plus en plus petits ; l'usage réel, lui, grandit à la demande.
-const PLAFONDS = [1024, 768, 512, 384]; // en Mo ; une page en demande environ 330
-const Memoire = WebAssembly.Memory;
-WebAssembly.Memory = function (d) {
-  if (!d.shared) return new Memoire(d);
-  let refus;
-  for (const Mo of PLAFONDS) {
-    const maximum = Math.min(d.maximum, Mo * 16); // pages de 64 Ko
-    if (maximum < d.initial) break;
-    try {
-      return new Memoire({ ...d, maximum });
-    } catch (e) {
-      refus = e;
-    }
-  }
-  throw refus;
-};
-WebAssembly.Memory.prototype = Memoire.prototype; // « instanceof » doit continuer à marcher
-let lire, port;
+let lire, port, gpu;
 const S = {},
   G = {};
 const T = {
@@ -37,6 +21,7 @@ onmessage = async ({ data: d }) => {
     ort.env.wasm.numThreads = d.fils;
     port = d.port;
     port.onmessage = e => appel(e.data);
+    if (d.gpu) gpu = new Gpu(d.gpu, { octets, wasm, lache }, m => postMessage(m));
   }
 };
 // Sans modèle, aucune page ne peut être lue : inutile de continuer.
@@ -44,16 +29,7 @@ const absent = quoi => {
   console.error(quoi);
   return Object.assign(Error("Le convertisseur n'est pas complètement téléchargé."), { fatale: true });
 };
-async function charge(m) {
-  if (S[m]) return S[m];
-  // un seul gros modèle d'image à la fois, pour ménager la mémoire de l'iPad
-  const gros = ['encoder', 'segnet'];
-  if (gros.some(g => m.startsWith(g)))
-    for (const k in S)
-      if (gros.some(g => k.startsWith(g))) {
-        await S[k].release();
-        delete S[k];
-      }
+async function octets(m) {
   const p = lire[m];
   if (!p) throw absent('modèle inconnu : ' + m);
   const o = new Uint8Array(p.taille);
@@ -65,6 +41,19 @@ async function charge(m) {
     o.set(b, i);
     i += b.length;
   }
+  return o;
+}
+async function lache(m) {
+  const s = S[m];
+  delete S[m];
+  await s?.release();
+}
+async function charge(m) {
+  if (S[m]) return S[m];
+  // un seul gros modèle d'image à la fois, pour ménager la mémoire de l'iPad
+  const gros = ['encoder', 'segnet'];
+  if (gros.some(g => m.startsWith(g))) for (const k in S) if (gros.some(g => k.startsWith(g))) await lache(k);
+  const o = await octets(m);
   const s = await ort.InferenceSession.create(o, {
     executionProviders: ['wasm'],
     graphOptimizationLevel: 'all',
@@ -73,13 +62,37 @@ async function charge(m) {
   });
   return (S[m] = s);
 }
+// Temps passé dans chaque modèle, et sur quoi il a tourné : la page fait les sommes.
+const note = (m, mode, ms) => postMessage({ temps: [m.split('_')[0], mode, ms] });
+// Un appel simple en wasm, pour comparer avec la puce graphique.
+async function wasm(m, { nom, type, forme, valeurs }) {
+  const s = await charge(m),
+    t = performance.now(),
+    r = await s.run({ [nom]: new ort.Tensor(type, valeurs, forme) }),
+    x = r[s.outputNames[0]],
+    v = x.data.slice();
+  x.dispose();
+  return { valeurs: v, type: x.type, forme: x.dims, ms: performance.now() - t };
+}
 async function appel({ meta, ent }) {
   let m = {},
     fatale = false;
   const data = [];
   try {
     const q = JSON.parse(meta),
-      s = await charge(q.m),
+      debut = performance.now();
+    if (gpu?.prend(q.m)) {
+      const u = ent[0],
+        valeurs = new Float32Array(u.buffer, u.byteOffset, u.byteLength / 4),
+        r = await gpu.appel(q.m, { nom: q.n[0], type: q.e[0].t, forme: q.e[0].s, valeurs });
+      if (r) {
+        note(q.m, r.mode, performance.now() - debut);
+        data[0] = new Uint8Array(r.valeurs.buffer);
+        m.s = [{ t: r.type, s: r.forme }];
+        return void port.postMessage({ meta: JSON.stringify(m), data }, [r.valeurs.buffer]);
+      }
+    }
+    const s = await charge(q.m),
       f = {};
     q.n.forEach((nom, i) => {
       const e = q.e[i];
@@ -104,6 +117,7 @@ async function appel({ meta, ent }) {
       t.dispose?.();
       return { t: t.type, s: t.dims };
     });
+    note(q.m, 'cpu', performance.now() - debut);
   } catch (e) {
     m = { erreur: String(e?.message || e) };
     fatale = !!e?.fatale;

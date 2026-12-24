@@ -1,4 +1,4 @@
-/* global window */
+/* global window, caches */
 // Bibliothèque, sauvegarde et conversion, avec un faux moteur : node --test tests/stockage.test.js
 import { test, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,7 +47,9 @@ const FAUX_MOTEUR = `onmessage = async ({ data: d }) => {
   postMessage({ id: d.id, ...r });
 };`;
 
-let serveur, base, contexte, page, profil, moteur, lues, remplace;
+const PUCE = 'vendor/ort-gpu/ort.jspi.min.mjs'; // un des fichiers réservés à la puce graphique
+
+let serveur, base, contexte, page, profil, moteur, lues, remplace, modeles;
 const contenu = u => remplace[u] ?? readFileSync(SITE + u);
 const empreinte = u =>
   createHash('sha256')
@@ -72,8 +74,11 @@ before(async () => {
     r.setHeader('content-type', TYPES[extname(u)] || 'application/octet-stream');
     if (u != 'fichiers.json') return r.end(remplace.corrompu == u ? 'abîmé' : contenu(u));
     const L = ['conv/conv-fil.js', 'conv/ort-fil.js', 'modeles/liste.json'];
-    L.push('vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs');
-    r.end(JSON.stringify({ fichiers: L.map(u => ({ u, t: contenu(u).length, h: empreinte(u) })) }));
+    L.push('vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs', ...Object.values(modeles));
+    const F = L.map(u => ({ u, t: contenu(u).length, h: empreinte(u) }));
+    r.end(
+      JSON.stringify({ fichiers: [...F, { u: PUCE, t: contenu(PUCE).length, h: empreinte(PUCE), gpu: 1 }] }),
+    );
   });
   await new Promise(ok => serveur.listen(0, '127.0.0.1', ok));
   base = `http://localhost:${serveur.address().port}/`;
@@ -83,6 +88,7 @@ after(() => serveur.close());
 beforeEach(async t => {
   remplace = { 'conv/conv-fil.js': FAUX_MOTEUR, 'conv/ort-fil.js': 'onmessage = () => {};' };
   lues = [];
+  modeles = {};
   moteur = () => ({ r: PARTITION });
   profil = mkdtempSync(join(tmpdir(), 'pupitre-'));
   contexte = await chromium.launchPersistentContext(profil, {
@@ -307,6 +313,106 @@ test("une mise à jour s'applique toute seule en une seule ouverture", async () 
   await page.reload();
   await page.waitForTimeout(1500);
   assert.equal(await page.isVisible('dialog[open]'), false);
+});
+
+const pucePrete = () => page.evaluate(() => window.PUPITRE_INSTALLE.gpu());
+const puceGardee = () =>
+  page.evaluate(
+    async u => (await (await caches.open('pupitre-lourd')).keys()).some(r => r.url.includes(u)),
+    PUCE,
+  );
+const feintPuce = (allumee = '1') =>
+  contexte.addInitScript(allumee => {
+    if (allumee) localStorage.setItem('pupitre-puce', allumee);
+    const gpu = { requestAdapter: async () => ({ info: { isFallbackAdapter: false } }) };
+    Object.defineProperty(navigator, 'gpu', { value: gpu, configurable: true });
+  }, allumee);
+
+test('sans puce graphique, ses fichiers ne sont pas téléchargés', async () => {
+  await contexte.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
+  await installe();
+  await page.reload();
+  await page.waitForTimeout(1500);
+  assert.equal(await puceGardee(), false);
+  assert.equal(await pucePrete(), false);
+  await envoie('Air.pdf', pdf(1));
+  await finie();
+  const [m] = await fiches();
+  assert.equal(m.etat, 'pret');
+  assert.equal(m.temps.gpu, false);
+});
+
+test('avec une puce graphique, ses fichiers viennent avec le reste', async () => {
+  await feintPuce();
+  await installe();
+  assert.equal(await puceGardee(), true);
+  assert.equal(await pucePrete(), true);
+});
+
+test('la puce graphique est éteinte au départ ; le réglage la prépare sans rien demander', async () => {
+  await feintPuce(null);
+  await installe();
+  assert.equal(await puceGardee(), false);
+  await page.evaluate(() => window.API.puce.regle(true));
+  await attends(() => pucePrete().catch(() => false), 'fichiers de la puce');
+  assert.equal(await page.isVisible('#inst'), false);
+});
+
+test('aucune portée trouvée avec la puce : la page est relue sans elle, qui est écartée', async () => {
+  remplace['conv/ort-fil.js'] = `onmessage = ({ data: d }) => {
+    if (!d.gpu) return;
+    postMessage({ gpu: { choix: { segnet: 'gpu', encoder: 'gpu' }, pannes: 0 } });
+    postMessage({ temps: ['segnet', 'gpu', 5] });
+  };`;
+  moteur = () => ({ r: lues.length == 1 ? 'vide{"encre":5}' : PARTITION });
+  await feintPuce();
+  await installe();
+  await envoie('Air.pdf', pdf(1));
+  await finie();
+  assert.deepEqual(lues, [0, 0]);
+  assert.equal((await fiches())[0].etat, 'pret');
+  const garde = k => page.evaluate(k => localStorage.getItem(k), k);
+  assert.deepEqual(JSON.parse(await garde('pupitre-gpu')).choix, { segnet: 'cpu', encoder: 'cpu' });
+  assert.equal(await garde('pupitre-fils'), null); // les fils ne sont pas accusés à sa place
+});
+
+test("un modèle remplacé : l'ancien lot sert jusqu'au bout, puis disparaît", async () => {
+  const liste = n => JSON.stringify({ 'decoder.onnx': { taille: 6e6, parts: [n] } });
+  const gardes = () =>
+    page.evaluate(async () =>
+      (await (await caches.open('pupitre-lourd')).keys()).map(r => new URL(r.url).pathname),
+    );
+  const sert = () => page.evaluate(async () => (await fetch('modeles/liste.json')).text());
+  modeles = { ancien: 'modeles/ancien.0.bin' };
+  remplace['modeles/ancien.0.bin'] = 'a'.repeat(6e6);
+  remplace['modeles/liste.json'] = liste('ancien.0.bin');
+  await installe();
+  modeles = { neuf: 'modeles/neuf.0.bin' };
+  delete remplace['modeles/ancien.0.bin']; // il n'est plus en ligne non plus
+  remplace['modeles/neuf.0.bin'] = 'n'.repeat(6e6);
+  remplace['modeles/liste.json'] = liste('neuf.0.bin');
+  remplace['sw.js'] = readFileSync(SITE + 'sw.js', 'utf8').replace(
+    /const V = '[^']+'/,
+    "const V = 'pupitre-neuf'",
+  );
+  await page.reload();
+  const bouton = '#inst button:text-is("Télécharger")';
+  await page.waitForSelector(bouton);
+  assert.equal(await sert(), liste('ancien.0.bin'));
+  assert.equal(
+    await page.evaluate(async () => (await (await fetch('modeles/ancien.0.bin')).text()).length),
+    6e6,
+  );
+  await envoie('Air.pdf', pdf(1)); // la conversion marche avec l'ancien lot, sans attendre
+  await finie();
+  assert.equal((await fiches())[0].etat, 'pret');
+  await page.click(bouton);
+  await page.waitForSelector('#inst', { state: 'hidden' });
+  assert.equal(await sert(), liste('neuf.0.bin'));
+  const G = await gardes();
+  assert.equal(G.includes('/modeles/ancien.0.bin'), false);
+  assert.equal(G.includes('/modeles/neuf.0.bin'), true);
+  assert.equal((await fiches()).length, 1);
 });
 
 const titres = () => page.$$eval('#rows .c strong', L => L.map(e => e.textContent));
