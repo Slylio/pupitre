@@ -1,9 +1,9 @@
 // L'écran de réglages.
 import { creer, presse } from './util.js';
-import { attendues, etat, gardeReglages, reglages } from './etat.js';
-import { allume } from './clavier.js';
+import { etat, gardeReglages, reglages } from './etat.js';
 import { boite } from './dialogue.js';
-import { arreter, auRepos, choisitVitesse, regrave } from './lecteur.js';
+import { montreEssai } from './essai.js';
+import { auRepos, choisitVitesse, interrompt, montreLecture, montreTouches, regrave } from './lecteur.js';
 
 const ligne = (titre, detail, commande) =>
   creer(
@@ -13,7 +13,7 @@ const ligne = (titre, detail, commande) =>
     commande,
   );
 
-function interrupteur(titre, detail, cle) {
+function interrupteur(titre, detail, cle, change = () => {}) {
   const b = creer('button', {
     className: 'sw',
     role: 'switch',
@@ -23,6 +23,7 @@ function interrupteur(titre, detail, cle) {
       reglages[cle] = !reglages[cle];
       b.setAttribute('aria-checked', String(reglages[cle]));
       gardeReglages();
+      change();
     },
   });
   return ligne(titre, detail, b);
@@ -62,7 +63,7 @@ function choixDesNoms() {
         for (const x of groupe.children) presse(x, x == b);
         gardeReglages();
         if (!etat.pret) return;
-        allume(attendues(etat.position));
+        montreTouches();
         auRepos();
       },
     });
@@ -88,23 +89,40 @@ function reglagePuce() {
   return [ligne('Puce graphique (à l’essai)', 'Pour convertir plus vite. Télécharge 18 Mo', b)];
 }
 
+const sensibilite = (change = () => {}) =>
+  curseur(
+    'Sensibilité du micro',
+    'À droite, il réagit à un jeu plus doux',
+    { valeur: reglages.sensibilite, min: 0, max: 1, step: 0.05 },
+    v => {
+      reglages.sensibilite = v;
+      change();
+    },
+  );
+
 export function montreReglages() {
-  arreter();
+  interrompt();
   let attente;
   boite(
     'Réglages',
     'Fermer',
     choixDesNoms(),
+    interrupteur(
+      'Mode lecture',
+      'Lis la partition. Les touches s’allument si tu bloques',
+      'lecture',
+      montreLecture,
+    ),
     interrupteur('Décompte', 'Une mesure avant de partir', 'decompte'),
     interrupteur('Métronome', 'Sauf quand Pupitre t’attend', 'metro'),
     interrupteur('Accords souples', 'Tolère une note mal entendue dans un accord', 'souple'),
     ...reglagePuce(),
-    curseur(
-      'Sensibilité du micro',
-      'À droite, il réagit à un jeu plus doux',
-      { valeur: 10 - reglages.seuil, min: 1, max: 7, step: 0.5 },
-      v => (reglages.seuil = 10 - v),
+    ligne(
+      'Micro',
+      'Vérifie qu’il entend ton piano',
+      creer('button', { className: 'b', textContent: 'Tester', onclick: () => montreEssai(sensibilite) }),
     ),
+    sensibilite(),
     curseur(
       'Vitesse précise',
       'De 30 à 120 %',

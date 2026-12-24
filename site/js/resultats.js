@@ -3,12 +3,17 @@ import { creer } from './util.js';
 import { active, etat } from './etat.js';
 import { dessinePoint } from './partition.js';
 import { boite, ferme } from './dialogue.js';
+import { nomPrecis } from './clavier.js';
 
-const MAINS = ['r', 'l'];
+const MAINS = ['r', 'l'],
+  NOTES_A_REVOIR = 5;
 
-/** Note le résultat de l'étape `i`, avec les mains jouées à ce moment-là. */
-export function note(i, ok, resultats = etat.resultats) {
-  resultats[i] = { ok, mains: MAINS.filter(active) };
+/**
+ * Note le résultat de l'étape `i`, avec les mains jouées à ce moment-là. `erreurs` : note attendue ->
+ * nombre d'erreurs. `fausses` : fausses notes à laisser sur la partition, {k, pour}.
+ */
+export function note(i, ok, resultats = etat.resultats, { erreurs = {}, fausses = [] } = {}) {
+  resultats[i] = { ok, mains: MAINS.filter(active), erreurs, fausses };
   if (resultats === etat.resultats) dessinePoint(i);
 }
 
@@ -16,7 +21,7 @@ export function note(i, ok, resultats = etat.resultats) {
  * Pour chaque mesure, chaque main : true si toutes ses notes ont été réussies dans un même passage,
  * false si l'une a été manquée, absente si la mesure n'a pas été jouée en entier par cette main.
  */
-export function mesuresJouees(resultats = etat.resultats) {
+function mesuresJouees(resultats = etat.resultats) {
   const { etapes } = etat,
     bilan = {};
   for (let i = 0; i < etapes.length;) {
@@ -83,10 +88,21 @@ function plusLongueSuite(mesures) {
   return mieux && [mesures[mieux[0]], Math.min(mesures[mieux[1]], mesures[mieux[0]] + 3)];
 }
 
-/** Bilan de fin de morceau. */
+/** Additionne les erreurs par `cle(étape, note)`, et trie de la plus à la moins ratée : [[clé, nombre]]. */
+function compteErreurs(cle) {
+  const total = new Map();
+  for (const i in etat.resultats)
+    for (const [k, n] of Object.entries(etat.resultats[i].erreurs ?? {})) {
+      const c = cle(+i, +k);
+      total.set(c, (total.get(c) ?? 0) + n);
+    }
+  return [...total].sort((a, b) => b[1] - a[1]);
+}
+
+/** Bilan de fin de morceau. Rend false s'il n'y a rien à en dire. */
 export function montreBilan(mode, { travailler, rejouer }) {
   const v = Object.values(etat.resultats);
-  if (!v.length) return;
+  if (!v.length) return false;
   const pourcent = Math.round((100 * v.filter(r => r.ok).length) / v.length),
     numero = mi => etat.etapes.find(s => s.mi == mi).m,
     grille = creer('div', { id: 'mes' }),
@@ -114,16 +130,30 @@ export function montreBilan(mode, { travailler, rejouer }) {
     ferme();
     f();
   };
-  const [a, b] = plusLongueSuite(manquees) ?? [];
-  if (a != null)
+  const notes = compteErreurs((_, k) => k).slice(0, NOTES_A_REVOIR);
+  if (notes.length)
     contenu.push(
-      creer('button', {
-        className: 'b p',
-        textContent:
-          a == b ? `Travailler la mesure ${numero(a)}` : `Travailler les mesures ${numero(a)} à ${numero(b)}`,
-        onclick: puis(() => travailler([a, b])),
-      }),
+      creer('p', { textContent: 'Notes à revoir :' }),
+      creer(
+        'ul',
+        { id: 'revoir' },
+        ...notes.map(([k, n]) =>
+          creer('li', { textContent: `${nomPrecis(k)} : ${n} erreur${n > 1 ? 's' : ''}` }),
+        ),
+      ),
     );
+  const travail = (className, textContent, mesures) =>
+    contenu.push(creer('button', { className, textContent, onclick: puis(() => travailler(mesures)) }));
+  const [a, b] = plusLongueSuite(manquees) ?? [];
+  if (a != null) {
+    const pire = compteErreurs(i => etat.etapes[i].mi).find(([mi]) => manquees.includes(mi))?.[0] ?? a;
+    travail('b p', `Répéter la mesure ${numero(pire)}${manquees.length > 1 ? ', la plus ratée' : ''}`, [
+      pire,
+      pire,
+    ]);
+    if (b > a) travail('b', `Répéter les mesures ${numero(a)} à ${numero(b)}`, [a, b]);
+  }
   contenu.push(creer('button', { className: 'b', textContent: 'Rejouer', onclick: puis(rejouer) }));
   boite(pourcent >= 95 ? 'Très bien joué' : 'Morceau terminé', 'Fermer', ...contenu);
+  return true;
 }

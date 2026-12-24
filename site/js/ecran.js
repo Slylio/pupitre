@@ -10,7 +10,7 @@ const racine = document.documentElement,
     navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches,
   telephone = () => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
 
-export const estPlein = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const estPlein = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 /** Sans barre d'adresse à retirer (appli installée) ou sans moyen de le faire, le bouton ne sert à rien. */
 export const possible = () => !!entre && !installee;
 
@@ -42,7 +42,7 @@ export function ouvreEcran() {
 }
 
 const bouton = $('plein');
-export function montreBouton() {
+function montreBouton() {
   bouton.hidden = !possible();
   bouton.setAttribute('aria-pressed', String(estPlein()));
 }

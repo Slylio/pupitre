@@ -13,6 +13,7 @@ export const etat = {
   get enPage() {
     return this.affichage == 'partition'; // partition entière au lieu de la ligne qui défile
   },
+  tenue: false, // l'élève pousse la partition : le jeu ne la fait plus défiler (principal.js, boucle.js)
   // lecteur.js
   morceau: null,
   position: 0, // étape courante
@@ -21,8 +22,8 @@ export const etat = {
   vitesse: memoire.lire('vitesse', 100) / 100,
   boucle: null, // [première mesure, dernière mesure]
   plage: null, // étapes de la boucle : {s, e, fin}
-  ecoutes: [], // notes attendues en ce moment : {d: Ecoute, i, at, limite, res}
-  resultats: {}, // étape -> {ok, mains}
+  ecoutes: [], // notes attendues en ce moment : {d: Ecoute, i, …}, voir lecteur.js
+  resultats: {}, // étape -> {ok, mains, erreurs, fausses}, voir resultats.js
   mains: memoire.lire('mains2', { r: true, l: true }), // mains que joue l'élève
 };
 
@@ -32,7 +33,8 @@ export const reglages = {
   decompte: true,
   souple: true,
   attendre: true,
-  seuil: 5,
+  lecture: false, // apprendre à lire : pas d'aide avant deux erreurs ou quelques secondes
+  sensibilite: 0.5, // du micro, de 0 à 1
   zoom: 1,
   ...memoire.lire('reglages', {}),
 };
@@ -40,6 +42,8 @@ export const gardeReglages = () => memoire.ecrire('reglages', reglages);
 
 /** Aucune main choisie : Pupitre joue tout, l'élève écoute. */
 export const ecouteSeule = () => !etat.mains.r && !etat.mains.l;
+/** « Mode lecture » en vigueur : il faut une partition à lire et quelqu'un qui joue. */
+export const enLecture = () => reglages.lecture && !ecouteSeule() && etat.affichage != 'clavier';
 /** Une main est-elle en jeu ? Les autres portées (chant, autre instrument) sonnent toujours. */
 export const active = main => ecouteSeule() || (etat.mains[main] ?? true);
 /** Notes que l'élève doit jouer : jamais celles des portées qui ne sont pas les siennes. */

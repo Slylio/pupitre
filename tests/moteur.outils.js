@@ -33,21 +33,23 @@ export async function demarreServeur() {
   return { adresse: `http://localhost:${serveur.address().port}/`, ferme: () => serveur.close() };
 }
 
-export const lanceNavigateur = () =>
+/** `plus` : options de Chrome en plus. */
+export const lanceNavigateur = (plus = []) =>
   chromium.launch({
     executablePath: '/usr/bin/google-chrome',
-    args: ['--no-sandbox', '--no-proxy-server', '--autoplay-policy=no-user-gesture-required'],
+    args: ['--no-sandbox', '--no-proxy-server', '--autoplay-policy=no-user-gesture-required', ...plus],
   });
 
 /**
- * Ouvre l'appli avec ces partitions : {nom: xml}. `micro` : 'refuse' ou 'muet'.
+ * Ouvre l'appli avec ces partitions : {nom: xml}. `micro` : 'refuse', 'muet' ou 'chrome' (celui
+ * du navigateur). `ecoute` : code qui remplace site/ecoute.js.
  * La page reçoit `window.etat`, l'état partagé du lecteur.
  */
 export async function ouvreAppli(
   navigateur,
   adresse,
   partitions,
-  { micro = 'refuse', w = 1180, h = 820 } = {},
+  { micro = 'refuse', ecoute, w = 1180, h = 820 } = {},
 ) {
   const contexte = await navigateur.newContext({
       viewport: { width: w, height: h },
@@ -59,12 +61,15 @@ export async function ouvreAppli(
   await page.addInitScript(choix => {
     localStorage.setItem('pupitre-exemples', '1'); // bibliothèque vide au départ
     navigator.requestMIDIAccess = undefined;
+    if (choix == 'chrome') return;
     navigator.mediaDevices.getUserMedia = async () => {
       if (choix == 'refuse') throw new DOMException('refusé', 'NotAllowedError');
       window.flux = new AudioContext().createMediaStreamDestination().stream;
       return window.flux;
     };
   }, micro);
+  if (ecoute)
+    await page.route('**/ecoute.js', q => q.fulfill({ contentType: 'text/javascript', body: ecoute }));
   await page.goto(adresse);
   await page.evaluate(async () => {
     window.etat = (await import('/js/etat.js')).etat;
@@ -99,7 +104,7 @@ export async function ouvreAppli(
       await page.click(`.c strong:text-is("${nom}")`);
       await page.waitForFunction(() => window.etat.pret, null, { timeout: 60000 });
     },
-    /** Règle les mains et l'attente comme le ferait l'élève. */
+    /** Règle les mains et l'attente comme le ferait l'élève, puis reste à l'arrêt. */
     async mode(m) {
       for (const h of ['hl', 'hr']) {
         const b = page.locator('#' + h);
@@ -109,10 +114,15 @@ export async function ouvreAppli(
       if (m == 'ecoute') return;
       const attend = (await page.getAttribute('#attend', 'aria-checked')) == 'true';
       if (attend != (m == 'attente')) await page.click('#attend');
+      // « M'attendre » écoute déjà : les essais préparent la suite à l'arrêt
+      await appli.pause();
+    },
+    async pause() {
+      if (await page.evaluate(() => window.etat.marche)) await page.click('#go');
     },
     /** Démarre et attend la première consigne, ou que le tempo tourne. */
     async demarre() {
-      await page.click('#go');
+      if (!(await page.evaluate(() => window.etat.marche))) await page.click('#go');
       await page.waitForFunction(
         () => window.etat.marche && (window.etat.marche != 'attente' || window.etat.ecoutes.length),
       );

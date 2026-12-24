@@ -488,3 +488,442 @@ essai('ouvrir un autre morceau pendant un chargement', { Longue: LONGUE, Lune: L
   assert.equal(await a.texte('ttl'), 'Lune');
   assert.equal(await a.evalue(() => window.etat.cadres.length), 2);
 });
+
+// ---------- Fausses notes ----------
+const fausses = a =>
+  a.evalue(() =>
+    [...document.querySelectorAll('#fautes .fausse')].map(e => {
+      const r = e.getBoundingClientRect(),
+        o = document.getElementById('over').getBoundingClientRect();
+      return { k: +e.dataset.k, y: r.top + r.height / 2 - o.top, signe: !!e.querySelector('.signe') };
+    }),
+  );
+/** Hauteur à l'écran de la note `k` telle qu'elle est gravée quelque part dans le morceau. */
+const hauteurGravee = (a, k) =>
+  a.evalue(k => {
+    const n = window.etat.etapes.flatMap(s => s.notes).find(n => n.k == k && n.h != 'o'),
+      tetes = [...document.querySelectorAll('#osmd .vf-notehead')],
+      { x, y } = window.osmdPlace(n),
+      o = document.getElementById('over').getBoundingClientRect();
+    return Math.min(
+      ...tetes
+        .map(t => t.getBoundingClientRect())
+        .filter(r => Math.abs(r.left + r.width / 2 - o.left - x) < 3)
+        .map(r => r.top + r.height / 2 - o.top)
+        .sort((p, q) => Math.abs(p - y) - Math.abs(q - y))
+        .slice(0, 1),
+    );
+  }, k);
+const lisPlaces = a =>
+  a.evalue(async () => {
+    const { placeEcran } = await import('/js/partition.js');
+    window.osmdPlace = placeEcran;
+  });
+const allumees = a =>
+  a.evalue(() =>
+    [...document.querySelectorAll('#keys b:is(.r, .l):not(.ok)')]
+      .map(e => +e.dataset.k)
+      .sort((x, y) => x - y),
+  );
+
+essai(
+  'fausse note : touche rouge nommée, tête à la bonne hauteur, puis effacée',
+  { Hymne: HYMNE },
+  async a => {
+    await a.ouvre('Hymne');
+    await lisPlaces(a);
+    await a.mode('attente');
+    await a.demarre();
+    for (const [k, ailleurs] of [
+      [65, 65], // un degré au-dessus du mi attendu
+      [60, 60], // une ligne supplémentaire
+      [43, 43], // clé de fa
+      [55, 55], // entre les deux portées : près du do3 attendu à gauche
+    ]) {
+      await a.joue(k);
+      const rouge = await a.evalue(k => {
+        const e = document.querySelector(`#keys [data-k="${k}"]`);
+        return [e.classList.contains('ko'), e.dataset.nom];
+      }, k);
+      assert.deepEqual(rouge, [true, { 65: 'fa', 60: 'do', 43: 'sol', 55: 'sol' }[k]]);
+      const vue = (await fausses(a)).find(f => f.k == k),
+        vraie = await hauteurGravee(a, ailleurs);
+      assert.ok(vue && Math.abs(vue.y - vraie) < 2, `${k} : ${vue?.y} au lieu de ${vraie}`);
+    }
+    await a.joue(66);
+    assert.equal((await fausses(a)).find(f => f.k == 66).signe, true);
+    await a.joue(64);
+    assert.deepEqual(
+      (await fausses(a)).map(f => f.k),
+      [43, 55],
+      'restent celles jouées au lieu de la basse, encore attendue',
+    );
+    await a.joue(48);
+    assert.deepEqual(await fausses(a), []);
+    assert.equal(await a.page.locator('#pts .ratee').count(), 2, 'les deux notes ratées restent entourées');
+    await a.attend(1100);
+    assert.equal(await a.page.locator('#keys .ko').count(), 0);
+  },
+);
+
+essai(
+  'fausse note trop loin de la portée : rien sur la partition, le reste suffit',
+  { Large: partition([{ droite: ['C4q D4q E4q F4q', 'F7w'] }]), Hymne: HYMNE },
+  async a => {
+    await a.ouvre('Large');
+    await a.mode('attente');
+    await a.demarre();
+    await a.joue(101); // fa suraigu, sept lignes au-dessus
+    assert.deepEqual(await fausses(a), []);
+    assert.match(await a.texte('info'), /trop haut/);
+    assert.equal(await a.page.locator('#keys .ko').count(), 1);
+    await a.joue(81);
+    assert.deepEqual(
+      (await fausses(a)).map(f => f.k),
+      [81],
+      'une ligne : la note se lit',
+    );
+    await a.retour();
+    // en ligne, tout ce qui est dessiné se voit
+    await a.ouvre('Hymne');
+    await a.mode('attente');
+    await a.demarre();
+    await a.joue(36, 38, 40, 41, 43, 45, 69, 71);
+    const [vues, haut, bas] = await a.evalue(() => {
+      const r = document.getElementById('view').getBoundingClientRect();
+      return [
+        [...document.querySelectorAll('#fautes .fausse ellipse')].map(e => e.getBoundingClientRect()),
+        r.top,
+        r.bottom,
+      ].map(x => (Array.isArray(x) ? x.map(({ top, bottom }) => [top, bottom]) : x));
+    });
+    assert.ok(vues.length >= 4, `${vues.length}`);
+    for (const [t, b] of vues) assert.ok(t >= haut - 2 && b <= bas + 2, `${t} ${b}, ${haut} ${bas}`);
+  },
+);
+
+essai('ce que joue l’autre main n’est pas une faute', { Hymne: HYMNE }, async a => {
+  await a.ouvre('Hymne');
+  await a.mode('attente');
+  await a.page.click('#hl');
+  await a.pause();
+  await a.demarre();
+  await a.joue(48, 64, 48); // la basse, à l'heure puis en retard
+  assert.deepEqual(await fausses(a), []);
+  await a.joue(47);
+  assert.equal((await fausses(a)).length, 1);
+});
+
+essai('deux notes justes dans la même image : pas de fausse alerte', { Deux: DEUX }, async a => {
+  await a.ouvre('Deux');
+  await a.mode('attente');
+  await a.demarre();
+  await a.evalue(() => {
+    for (const k of [60, 62, 64])
+      document
+        .querySelector(`#keys [data-k="${k}"]`)
+        .dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }));
+  });
+  await a.attend(100);
+  assert.deepEqual(await fausses(a), []);
+  assert.deepEqual(await resultats(a), { 0: true, 1: true, 2: true });
+});
+
+const ORNEE = partition([{ droite: ['C4q D4q E4q F4q'] }]).replace(
+  '<note><pitch><step>E',
+  '<note><grace/><pitch><step>A</step><octave>4</octave></pitch><voice>1</voice><type>eighth</type></note><note><pitch><step>E',
+);
+essai('une appoggiature n’est ni demandée ni fausse', { Ornee: ORNEE }, async a => {
+  await a.ouvre('Ornee');
+  await a.mode('attente');
+  await a.demarre();
+  await a.joue(60, 62, 69);
+  assert.deepEqual(await fausses(a), []);
+  await a.joue(64, 65);
+  assert.equal(await a.texte('pct'), '100 %');
+});
+
+essai('bilan : notes à revoir et mesure la plus ratée', { Hymne: HYMNE }, async a => {
+  await a.ouvre('Hymne');
+  await a.mode('attente');
+  await a.demarre();
+  await a.joue(66, 48, 64, 64, 55, 65, 67); // mesure 1 : une erreur
+  await a.joue(43, 67, 65, 55, 64, 62);
+  await a.joue(48, 61, 61, 60, 60, 55, 62, 64); // mesure 3 : deux
+  await a.joue(43, 64, 62, 55, 62, 48, 64, 64, 55, 65, 67, 43, 67, 65, 55, 64, 62);
+  await a.joue(48, 60, 60, 55, 62, 64, 43, 62, 60, 48, 60);
+  await a.jusqua(() => document.querySelector('#revoir'));
+  assert.deepEqual(await a.page.locator('#revoir li').allTextContents(), [
+    'do3 : 2 erreurs',
+    'mi3 : 1 erreur',
+  ]);
+  assert.match(await a.texte('dlg'), /Répéter la mesure 3, la plus ratée/);
+  await a.page.click('#dlg .b.p');
+  assert.deepEqual(await boucleDe(a), [2, 2]);
+  await a.jusqua(() => window.etat.ecoutes.length);
+});
+
+// ---------- Mode lecture ----------
+essai(
+  'mode lecture : aucune aide, puis la touche après deux erreurs ou six secondes',
+  { Hymne: HYMNE },
+  async a => {
+    await a.ouvre('Hymne');
+    assert.deepEqual(await allumees(a), [48, 64]);
+    await a.page.click('#set');
+    await a.page.click('#dlg [aria-label="Mode lecture"]');
+    await a.page.click('#dlg button:text-is("Fermer")');
+    await a.jusqua(() => window.etat.ecoutes.length);
+    await a.page.click('#hl');
+    const vide = () =>
+      a.evalue(() => {
+        const c = document.getElementById('lane');
+        return !c
+          .getContext('2d')
+          .getImageData(0, 0, c.width, c.height)
+          .data.some(x => x);
+      });
+    await a.attend(400);
+    assert.deepEqual(await allumees(a), []);
+    assert.equal(await a.texte('info'), 'À toi');
+    assert.ok(await vide(), 'rien ne descend');
+    await a.joue(65);
+    await a.attend(100);
+    assert.deepEqual(await allumees(a), []);
+    await a.joue(65);
+    await a.attend(100);
+    assert.deepEqual(await allumees(a), [64], 'après deux erreurs');
+    await a.attend(1000);
+    assert.equal(await a.texte('info'), 'À toi : mi');
+    await a.joue(64);
+    await a.attend(100);
+    assert.deepEqual(await allumees(a), [], 'l’étape suivante repart sans aide');
+    await a.attend(5000);
+    assert.deepEqual(await allumees(a), []);
+    await a.attend(1500);
+    assert.deepEqual(await allumees(a), [64], 'après six secondes');
+    // sans partition à lire, le mode ne s'applique pas
+    await a.page.click('#pg');
+    await a.page.click('#pg');
+    await a.jusqua(() => window.etat.ecoutes.length);
+    assert.deepEqual(await allumees(a), [64]);
+  },
+);
+
+// ---------- L'écoute démarre seule, « Écouter » rend tout ----------
+/** Ce que fait l'appli en ce moment. */
+const quoi = a =>
+  a.evalue(() => ({
+    marche: window.etat.marche,
+    mode: window.etat.mode,
+    mains: { ...window.etat.mains },
+    position: window.etat.position,
+    bouton: document.getElementById('ecouter').textContent.trim(),
+  }));
+const attendEleve = a => a.jusqua(() => window.etat.marche == 'attente' && window.etat.ecoutes.length);
+
+essai('« M’attendre » écoute dès l’ouverture et après chaque geste', { Hymne: HYMNE }, async a => {
+  await a.evalue(() => {
+    const vrai = navigator.mediaDevices.getUserMedia;
+    window.demandes = 0;
+    navigator.mediaDevices.getUserMedia = (...x) => (window.demandes++, vrai(...x));
+  });
+  await a.ouvre('Hymne');
+  await attendEleve(a);
+  await a.joue(48, 64);
+  assert.equal((await quoi(a)).position, 1, 'jouer suffit, sans ▶');
+  const [x, y] = await milieu(a, 1);
+  await a.page.mouse.click(x, y);
+  await attendEleve(a);
+  await a.boucle(1, 1);
+  await attendEleve(a);
+  await a.page.click('#sansboucle');
+  await attendEleve(a);
+  await a.page.click('#hl');
+  await attendEleve(a);
+  await a.page.click('#hl');
+  await attendEleve(a);
+  for (let i = 0; i < 3; i++) {
+    await a.page.click('#pg');
+    await attendEleve(a);
+  }
+  await a.page.click('#set');
+  assert.equal((await quoi(a)).marche, null, 'pas d’écoute derrière une boîte');
+  await a.page.click('#dlg button:text-is("Fermer")');
+  await attendEleve(a);
+  assert.equal(await a.evalue(() => window.demandes), 1, 'micro refusé : pas redemandé');
+  await a.page.click('#go');
+  await a.page.click('#pg');
+  await a.attend(300);
+  assert.equal((await quoi(a)).marche, null, 'la pause tient');
+  await a.page.click('#go');
+  await attendEleve(a);
+  await a.page.click('#attend');
+  await a.attend(200);
+  assert.equal((await quoi(a)).marche, null, 'au tempo, on part quand on veut');
+  await a.page.click('#attend');
+  await attendEleve(a);
+});
+
+essai('pousser la partition pendant l’attente déplace la lecture', { Hymne: HYMNE }, async a => {
+  await a.ouvre('Hymne');
+  await attendEleve(a);
+  const [x, y] = await milieu(a, 0);
+  await a.page.mouse.move(x, y);
+  await a.page.mouse.wheel(900, 0);
+  await a.jusqua(() => window.etat.position >= 8);
+  await attendEleve(a);
+  assert.ok((await quoi(a)).position >= 8);
+});
+
+const MODES = {
+  attente: () => {},
+  pause: a => a.page.click('#go'),
+  tempo: a => a.page.click('#attend'),
+  'tempo en marche': async a => {
+    await a.page.click('#attend');
+    await a.page.click('#go');
+    await a.jusqua(() => window.etat.marche == 'tempo');
+  },
+  'une main': a => a.page.click('#hl'),
+  'aucune main': async a => {
+    await a.page.click('#hl');
+    await a.page.click('#hr');
+  },
+};
+for (const [nom, prepare] of Object.entries(MODES))
+  essai(`« Écouter » depuis : ${nom}`, { Hymne: HYMNE }, async a => {
+    await a.ouvre('Hymne');
+    await attendEleve(a);
+    await a.joue(48, 64);
+    await prepare(a);
+    await a.attend(300);
+    const avant = await quoi(a),
+      apres = async quand => {
+        await a.attend(400);
+        const r = await quoi(a);
+        // « Au tempo » ne repart pas tout seul
+        assert.deepEqual(r, { ...avant, marche: avant.marche == 'tempo' ? null : avant.marche }, quand);
+      };
+    for (const bouton of ['#ecouter', '#go']) {
+      await a.page.click('#ecouter');
+      const debut = await a.evalue(() => window.etat.position);
+      await a.jusqua(p => window.etat.marche == 'ecoute' && window.etat.position > p, debut);
+      assert.equal((await quoi(a)).bouton, 'Arrêter');
+      await a.page.click(bouton);
+      await apres(bouton);
+    }
+    // les autres commandes rendent aussi la main
+    await a.page.click('#ecouter');
+    await a.jusqua(() => window.etat.marche == 'ecoute');
+    await a.page.click('#set');
+    await a.page.click('#dlg button:text-is("Fermer")');
+    await apres('réglages');
+    await a.page.click('#ecouter');
+    await a.jusqua(() => window.etat.marche == 'ecoute');
+    await a.page.click('#hr');
+    await a.attend(400);
+    const r = await quoi(a);
+    assert.equal(r.mains.r, !avant.mains.r);
+    assert.equal(r.bouton, 'Écouter');
+    assert.notEqual(r.marche, 'ecoute');
+  });
+
+essai(
+  '« Écouter » : la fin du morceau rend la main ; changer de vue le laisse jouer',
+  { Deux: DEUX },
+  async a => {
+    await a.ouvre('Deux');
+    await attendEleve(a);
+    await a.joue(60);
+    await a.page.click('#ecouter');
+    await a.jusqua(() => window.etat.position == 2);
+    await a.page.click('#pg');
+    await a.jusqua(() => window.etat.marche == 'ecoute' && window.etat.position == 3);
+    await attendEleve(a);
+    const r = await quoi(a);
+    assert.deepEqual([r.position, r.mode, r.bouton], [1, 'attente', 'Écouter']);
+    assert.deepEqual(await resultats(a), { 0: true }, 'les résultats en cours sont gardés');
+    await a.page.click('#ecouter');
+    await a.retour();
+    await a.ouvre('Deux');
+    await attendEleve(a);
+    assert.deepEqual((await quoi(a)).mains.r, true);
+  },
+);
+
+essai('« Écouter » ne change ni la place gardée, ni une boucle refusée', { Hymne: HYMNE }, async a => {
+  await a.ouvre('Hymne');
+  await attendEleve(a);
+  await a.page.click('#ecouter');
+  await a.jusqua(() => window.etat.position >= 6);
+  await a.evalue(async () => (await import('/js/lecteur.js')).changeBoucle([90, 90]));
+  await a.jusqua(() => window.etat.marche == 'ecoute');
+  await a.retour();
+  await a.ouvre('Hymne');
+  assert.equal((await quoi(a)).position, 0);
+});
+
+essai(
+  'le micro se ferme pendant « Écouter », en arrière-plan et à la bibliothèque',
+  { Hymne: HYMNE },
+  async a => {
+    const ouvert = () => a.evalue(async () => !!(await import('/js/micro.js')).decritMicro()),
+      cache = oui =>
+        a.evalue(oui => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => oui });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }, oui);
+    await a.ouvre('Hymne');
+    await attendEleve(a);
+    assert.equal(await ouvert(), true);
+    await a.page.click('#ecouter');
+    await a.jusqua(() => window.etat.marche == 'ecoute');
+    assert.equal(await ouvert(), false);
+    await a.page.click('#ecouter');
+    await attendEleve(a);
+    assert.equal(await ouvert(), true);
+    await cache(true);
+    assert.equal(await ouvert(), false);
+    await cache(false);
+    await attendEleve(a);
+    assert.equal(await ouvert(), true);
+    await a.retour();
+    assert.equal(await ouvert(), false);
+  },
+  { micro: 'muet' },
+);
+
+essai('trois minutes sans note : le jeu s’endort, un toucher le relance', { Hymne: HYMNE }, async a => {
+  await a.ouvre('Hymne');
+  await attendEleve(a);
+  await a.evalue(() => {
+    const { ac } = window.son,
+      lit = Object.getOwnPropertyDescriptor(window.BaseAudioContext.prototype, 'currentTime').get;
+    Object.defineProperty(ac, 'currentTime', { configurable: true, get: () => lit.call(ac) + 181 });
+  });
+  await a.jusqua(() => !window.etat.marche);
+  assert.equal(await a.texte('info'), 'Touche l’écran pour reprendre');
+  await a.page.click('#ttl');
+  await attendEleve(a);
+});
+
+essai('son refusé sans geste : on retombe sur ▶, sans boucle', { Hymne: HYMNE }, async a => {
+  await a.ouvre('Hymne');
+  await attendEleve(a);
+  await a.page.click('#set');
+  await a.evalue(() => {
+    window.essais = 0;
+    window.son.ac.resume = () => (window.essais++, new Promise(() => {}));
+    return window.son.ac.suspend();
+  });
+  await a.attend(700);
+  await a.page.click('#dlg button:text-is("Fermer")');
+  await a.jusqua(() => document.getElementById('info').textContent.startsWith('Touche l’écran'));
+  await a.attend(1500);
+  assert.equal(await a.evalue(() => window.essais), 1);
+  assert.equal(await a.page.getAttribute('#go', 'aria-label'), 'Démarrer');
+  await a.evalue(() => delete window.son.ac.resume);
+  await a.page.click('#go');
+  await attendEleve(a);
+});

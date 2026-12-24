@@ -2,6 +2,7 @@ site/vendor
 site/modeles
 site/piano
 site/conv/homr.zip
+site/ecoute-arbres.js
 site/sw.js
 outils/python
 site/fichiers.json

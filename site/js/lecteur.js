@@ -1,7 +1,15 @@
 // Le jeu : « M'attendre », « Au tempo », « Écouter », la boucle et la position dans le morceau.
-import { Ecoute } from '../ecoute.js';
-import { $, icone, info, memoire, message, presse, toast } from './util.js';
-import { active, attendues, ecouteSeule, etapesDeBoucle, etat, gardeReglages, reglages } from './etat.js';
+import { $, creer, icone, info, memoire, message, presse, toast } from './util.js';
+import {
+  active,
+  attendues,
+  ecouteSeule,
+  enLecture,
+  etapesDeBoucle,
+  etat,
+  gardeReglages,
+  reglages,
+} from './etat.js';
 import * as partition from './partition.js';
 import {
   allume,
@@ -13,25 +21,59 @@ import {
   valide,
 } from './clavier.js';
 import { ac, clic, fermeJeu, joueNote, ouvreJeu, quandCoupure, reveille } from './son.js';
-import { brancher, debrancher, quandJoue, source, spectres } from './entrees.js';
+import { brancher, debrancher, quandJoue, source } from './entrees.js';
+import { partNiveau } from './micro.js';
+import {
+  arme,
+  assez,
+  avanceEcoutes,
+  compte,
+  DOUTE,
+  douteuse,
+  ecrite,
+  entend,
+  erreurs,
+  fermeOreille,
+  ignore,
+  laPlusProche,
+  maintenant,
+  nouvellesFausses,
+  oublieEcoutes,
+  ouvreOreille,
+  permise,
+  suitLeMicro,
+  visee,
+} from './notes.js';
 import { acquiert, montreBilan, note, progres } from './resultats.js';
 import { api } from './api.js';
 import { montreBoucle } from './boucle.js';
 import { ouvreEcran, pleinEcran } from './ecran.js';
+import { ouverte } from './dialogue.js';
 
 const AVANCE = 0.3, // s : ce que l'on programme à l'avance
   AVANCE_CACHE = 1.5, // s : idem page masquée, où les minuteries ne passent qu'une fois par seconde
   RETARD_MAX = 0.15, // s : au-delà, l'appareil a figé ; on décale au lieu de jouer tout d'un coup
   TOLERANCE_AVANT = 0.28, // s : « Au tempo », avance et retard acceptés
   TOLERANCE_APRES = 0.65,
-  LATENCE_MICRO = 0.08; // s : temps pour reconnaître une note
+  RETARD_FAUSSE = 0.2, // s : temps que met l'écoute à nommer une fausse note
+  EN_AVANCE = 5, // « M'attendre » : étapes suivantes déjà écoutées, pour un jeu plus rapide que la réponse
+  AIDE_ERREURS = 2, // « Mode lecture » : la touche s'allume après tant d'erreurs
+  AIDE_ATTENTE = 6, // s : ou tant d'attente sur la même étape
+  REVEIL_SEUL = 1000, // ms : sans geste, le navigateur peut refuser le son sans le dire
+  SOMMEIL = 180, // s sans aucune note : on libère le micro et l'écran
+  PANNEAU = 6000; // ms : les longueurs de boucle ne cachent pas le clavier plus longtemps
 
 let session = 0, // change à chaque départ ou arrêt : les attentes en cours savent qu'elles sont périmées
   neuf = true, // le prochain départ efface les résultats
-  dejaTrouvees = null, // notes d'un accord déjà jouées avant une pause : {i, ok}
+  dejaTrouvees = null, // étape commencée avant une pause : {i, ok, fausses}
   veille = null,
   image = 0,
-  minuterie = 0;
+  minuterie = 0,
+  enPause = false, // l'élève a mis en pause : l'écoute ne reprend pas toute seule
+  endormi = '', // consigne quand le jeu s'est arrêté sans lui : un toucher le relance
+  derniereNote = 0, // instant de la dernière note jouée, juste ou fausse
+  minuteriePanneau = 0,
+  avantEcoute = null; // « Écouter » : ce qu'il faudra rendre, {mains, position, neuf, dejaTrouvees, pause}
 
 const bornes = () => ({ s: etat.plage?.s ?? 0, e: etat.plage?.e ?? etat.etapes.length });
 
@@ -44,6 +86,7 @@ export function dessineBouton() {
   $('go').setAttribute('aria-label', marche ? 'Pause' : 'Démarrer');
   $('saut').hidden = marche != 'attente';
   $('jeu').classList.toggle('marche', !!marche);
+  $('jeu').classList.toggle('endormi', !marche && !!endormi);
   if (!marche) ditConsigne();
 }
 
@@ -56,50 +99,124 @@ async function gardeEcran(s) {
   } catch {}
 }
 
-export async function demarrer() {
+/** Touches à allumer à l'arrêt ou en attente. En mode lecture : celles trouvées, sauf si l'aide est venue. */
+export function montreTouches() {
+  const notes = attendues(etat.position),
+    [e] = etat.ecoutes,
+    trouvees = e?.i == etat.position ? e.d.ok : new Set();
+  allume(enLecture() && !aide ? notes.filter(n => trouvees.has(n.k)) : notes);
+}
+/** À appeler quand le mode lecture change ou cesse d'avoir un sens. */
+export function montreLecture() {
+  $('jeu').classList.toggle('lecture', enLecture());
+  if (!etat.pret || etat.marche) return;
+  montreTouches();
+  auRepos();
+}
+
+/** Le panneau de boucle se retire dès que l'élève joue, ou au bout d'un moment. */
+function montrePanneau(oui) {
+  clearTimeout(minuteriePanneau);
+  $('jeu').classList.toggle('joue', !oui);
+  if (oui && etat.marche) minuteriePanneau = setTimeout(() => etat.marche && montrePanneau(false), PANNEAU);
+}
+
+/** `seul` : sans geste de l'élève. On n'insiste pas si le son ou le micro sont refusés. */
+async function demarrer(seul = false) {
   if (!etat.pret || etat.marche) return;
   const s = ++session,
     actuelle = () => s == session;
   etat.marche = etat.mode;
+  enPause = false;
+  endormi = '';
   dessineBouton();
-  if (neuf) {
+  montrePanneau(etat.marche == 'attente');
+  if (etat.marche == 'attente') info('');
+  if (neuf && etat.marche != 'ecoute') {
     etat.resultats = {};
     partition.dessinePoints();
     neuf = false;
   }
   try {
-    await reveille();
-    if (actuelle() && etat.marche != 'ecoute') await brancher(actuelle);
+    await reveille(seul ? REVEIL_SEUL : undefined);
+    if (!actuelle()) return;
+    if (etat.marche != 'ecoute') {
+      ouvreOreille();
+      await brancher(actuelle, !seul);
+    }
   } catch (e) {
     if (!actuelle()) return;
-    arreter();
-    toast(e.message || 'Le son ne démarre pas. Réessaie.');
+    if (seul) endors('Touche l’écran pour commencer');
+    else interrompu(e.message || 'Le son ne démarre pas. Réessaie.');
     return;
   }
   if (!actuelle()) return;
   const b = bornes();
   if (etat.position < b.s || etat.position >= b.e) etat.position = b.s;
   gardeEcran(s);
+  derniereNote = ac.currentTime;
   if (etat.marche == 'attente') vise(ac.currentTime + 0.25);
   else partAuTempo();
   if (etat.marche) image = requestAnimationFrame(aChaqueImage);
 }
 
-export function arreter() {
+/** « M'attendre » écoute sans qu'on touche ▶, sauf pendant une pause ou quand une boîte est ouverte. */
+export function relance() {
+  if (etat.marche) return;
+  const visible = etat.pret && !$('jeu').hidden && !document.hidden && !ouverte();
+  if (visible && etat.mode == 'attente' && !enPause) demarrer(true);
+  else debrancher();
+}
+/** Arrêt sans que l'élève l'ait demandé : un toucher n'importe où relance. */
+function endors(consigne) {
+  endormi = consigne;
+  arreter();
+}
+export function eveille() {
+  if (endormi) relance();
+}
+/** Le son ou le micro s'est coupé : on attend ▶. */
+function interrompu(texte) {
+  enPause = true;
+  interrompt();
+  debrancher();
+  toast(texte);
+}
+/** Arrête tout, « Écouter » compris, le temps d'un réglage. `relance` reprendra. */
+export function interrompt() {
+  if (avantEcoute) finEcoute();
+  else arreter();
+}
+/** Le bouton rond. */
+export function basculeJeu() {
+  if (avantEcoute) {
+    finEcoute();
+    relance();
+  } else if (etat.marche) {
+    enPause = true;
+    arreter();
+  } else demarrer();
+}
+
+/** `gardeMicro` : le jeu reprend aussitôt, inutile de fermer le micro pour le rouvrir. */
+function arreter(gardeMicro = false) {
   if (!etat.marche) return;
   const [e] = etat.ecoutes;
-  dejaTrouvees = etat.marche == 'attente' && e ? { i: e.i, ok: [...e.d.ok] } : null;
+  if (etat.marche == 'attente' && e) dejaTrouvees = { i: e.i, ok: [...e.d.ok], fausses: e.fausses };
+  else if (etat.marche != 'attente') dejaTrouvees = null;
   session++;
   etat.marche = null;
   clearInterval(minuterie);
   cancelAnimationFrame(image);
   if (tourFini) acquiert(tourFini);
   tourFini = null;
-  etat.ecoutes = [];
+  fermeOreille();
   file = [];
   jouee = null;
   decompte = null;
-  debrancher();
+  if (!gardeMicro) debrancher();
+  montrePanneau(true);
+  $('niv').hidden = true;
   veille?.release?.();
   veille = null;
   info('');
@@ -110,25 +227,46 @@ export function arreter() {
 
 function aChaqueImage() {
   if (!etat.marche) return;
-  const t = ac.currentTime,
-    s = spectres();
-  if (s) ecouteMicro(s, t);
-  if (etat.marche == 'attente') avanceAttente(t);
-  else avanceTempo(t);
+  const t = ac.currentTime;
+  if (etat.marche == 'attente') {
+    if (!suitLeMicro()) jugeAttente(t); // sinon, à chaque bloc de son : voir recoitSon
+    if (etat.marche && t - derniereNote > SOMMEIL) endors('Touche l’écran pour reprendre');
+    if (etat.marche) dessineAttente();
+  } else avanceTempo(t);
+  if (source == 'Micro') montreNiveau();
   if (etat.marche) image = requestAnimationFrame(aChaqueImage);
 }
 
-/** Va à l'étape `i`. Le jeu continue de là s'il était en marche. */
-export function allerA(i) {
+/** Petit vumètre en haut : l'élève voit que le micro l'entend. De −60 à −6 dB. */
+function montreNiveau() {
+  const e = $('niv');
+  e.hidden = !etat.marche;
+  e.firstElementChild.style.transform = `scaleX(${partNiveau()})`;
+}
+
+/** Va à l'étape `i`. Le jeu continue de là s'il était en marche, ou si Pupitre attend l'élève. */
+function allerA(i) {
   const enMarche = etat.marche;
-  arreter();
-  dejaTrouvees = null;
+  arreter(true);
+  oublieEtape();
   if (i <= bornes().s) neuf = true;
   etat.position = Math.max(0, Math.min(etat.etapes.length - 1, i));
-  allume(attendues(etat.position));
+  if (avantEcoute) Object.assign(avantEcoute, { position: etat.position, neuf, dejaTrouvees: null });
+  montreTouches();
   partition.placeCurseur(etat.position, true);
   auRepos();
-  if (enMarche) demarrer();
+  if (enMarche && enMarche != 'attente') demarrer();
+  else {
+    enPause = false;
+    relance();
+  }
+}
+/** L'étape en cours repart de zéro. */
+function oublieEtape() {
+  dejaTrouvees = null;
+  aide = false;
+  pageLibre = false;
+  partition.effaceFausses();
 }
 export const auDebut = () => etat.pret && allerA(bornes().s);
 
@@ -139,27 +277,35 @@ export function auRepos() {
 }
 
 function termine() {
+  if (avantEcoute) {
+    finEcoute();
+    relance();
+    return;
+  }
   const mode = etat.marche;
   arreter();
+  oublieEtape();
   neuf = true;
   etat.position = bornes().s;
   allume([]);
   partition.placeCurseur(etat.position, true);
   auRepos();
   memorise();
-  if (mode != 'ecoute')
-    montreBilan(mode, {
-      travailler: mesures => {
-        if (!definitBoucle(mesures)) return;
-        allerA(etat.plage.s);
-        demarrer();
-      },
-      rejouer: demarrer,
-    });
+  if (mode == 'ecoute') return;
+  const montre = montreBilan(mode, {
+    travailler: mesures => {
+      if (!definitBoucle(mesures)) return;
+      allerA(etat.plage.s);
+      demarrer();
+    },
+    rejouer: () => demarrer(),
+  });
+  // sinon, « M'attendre » reprend quand le bilan se ferme ; sans rien à jouer, il tournerait sans fin
+  if (!montre) enPause = true;
 }
 
 /** Enregistre où l'on en est. */
-export function memorise() {
+function memorise() {
   const m = etat.morceau;
   if (!m || !etat.pret) return;
   acquiert();
@@ -174,70 +320,79 @@ export function memorise() {
 }
 
 // ---------- Notes jouées ----------
-/**
- * Compte la note `k`, jouée à l'instant `t`, pour l'étape la plus proche qui l'attend encore :
- * une seule frappe ne valide pas plusieurs notes répétées.
- */
-function compte(k, t) {
-  const possibles = etat.ecoutes.filter(e => e.d.att.includes(k) && !e.d.ok.has(k));
-  if (!possibles.length) return;
-  const ecart = e => Math.abs((e.at ?? t) - t);
-  possibles.reduce((a, b) => (ecart(b) < ecart(a) ? b : a)).d.ok.add(k);
+function aJoue() {
+  derniereNote = ac.currentTime;
+  montrePanneau(false);
 }
-
-function ecouteMicro({ haut, bas, bref }, t) {
-  const entendues = new Set();
-  for (const { d } of etat.ecoutes) {
-    const avant = new Set(d.ok);
-    for (const k of d.trame(haut, bas, t, bref))
-      if (!avant.has(k)) {
-        entendues.add(k);
-        d.ok.delete(k);
-      }
-  }
-  for (const k of entendues) {
-    compte(k, t - LATENCE_MICRO);
-    // les autres étapes qui attendent cette note doivent entendre une nouvelle attaque
-    for (const { d } of etat.ecoutes) if (d.att.includes(k) && !d.ok.has(k)) d.reprend(k, t);
-  }
+/** Un bloc de son du micro, fini à l'instant `t`. */
+function recoitSon(bloc, t) {
+  if (!etat.marche) return;
+  if (entend(bloc, t)) aJoue();
+  if (etat.marche == 'attente') jugeAttente(t);
+  else retientDoutes(t);
 }
 
 /** Note certaine, venue du clavier MIDI ou de l'écran. */
 function noteCertaine(k) {
-  if (!etat.marche || !etat.ecoutes.length) return;
-  if (etat.ecoutes.some(e => e.d.att.includes(k))) compte(k, ac.currentTime);
-  else fausseNote(k);
+  if (endormi) relance();
+  if (!etat.marche) return;
+  const t = ac.currentTime;
+  derniereNote = t;
+  if (etat.marche == 'attente') {
+    const [e] = etat.ecoutes;
+    if (!e) return;
+    if (!e.d.att.includes(k)) {
+      if (!permise(k, e.i)) fausseNote(k, e);
+    } else if (!e.d.ok.has(k)) {
+      if (compte(k, t, true)) aJoue();
+      // la note suivante peut arriver avant la prochaine image : elle ne doit pas être jugée sur cette étape
+      if (source != 'Micro' && e.d.fini()) jugeAttente(t);
+    }
+    return;
+  }
+  if (etat.marche != 'tempo') return;
+  if (etat.ecoutes.some(e => e.d.att.includes(k))) {
+    if (compte(k, t, true)) aJoue();
+  } else if (jouee && ![jouee, ...etat.ecoutes].some(e => ecrite(k, e.i) || permise(k, e.i)))
+    fausseNote(k, laPlusProche(etat.ecoutes, t) ?? { i: jouee.i, fausses: [] });
+}
+/** « Au tempo » : fausse note au micro, montrée seulement si la bonne n'arrive jamais (voir jugeTempo). */
+function retientDoutes(t) {
+  // la première écoute qui examine une attaque est seule à la nommer : l'étape visée peut en être une autre
+  for (const k of nouvellesFausses(t)) {
+    const e = laPlusProche(etat.ecoutes, t - RETARD_FAUSSE);
+    if (!douteuse(k, e.i)) e.doute = k;
+  }
 }
 
-function fausseNote(k) {
-  clignoteRouge(k);
+/** Fausse note `k` à l'étape de l'écoute `e` : sur le clavier, sur la partition et dans le bilan. */
+function fausseNote(k, e) {
+  const pour = visee(k, e),
+    nom = partition.nomFausse(e.i, k);
+  e.fausses.push({ k, pour });
+  derniereNote = ac.currentTime;
+  clignoteRouge(k, nom);
+  partition.montreFausse(e.i, k, pour);
   if (etat.marche != 'attente') return;
-  rate = true;
-  const proche = etat.ecoutes[0].d.att.reduce((x, y) => (Math.abs(y - k) < Math.abs(x - k) ? y : x));
-  info(k > proche ? 'Trop haut' : 'Trop bas', 'ko');
-  setTimeout(() => etat.marche == 'attente' && ditAttendues(), 900);
-}
-
-/** Accord assez complet : le micro peut manquer une note d'un accord de trois ou plus. */
-function assez(d) {
-  return (
-    d.fini() ||
-    (reglages.souple && source == 'Micro' && d.att.length > 2 && d.ok.size >= Math.ceil(d.att.length * 0.6))
-  );
+  const sens = pour == null ? 'de trop' : k > pour ? 'trop haut' : 'trop bas';
+  info(nom ? `${nom} : ${sens}` : sens[0].toUpperCase() + sens.slice(1), 'ko');
+  setTimeout(() => etat.marche == 'attente' && ditAttendues(), 1000);
 }
 
 // ---------- « M'attendre » ----------
-let rate = false, // une fausse note a été jouée sur cette étape
-  nbTrouvees = 0,
+let nbTrouvees = 0,
+  debutEtape = 0,
+  aide = false, // mode lecture : l'élève bloque, on lui montre la touche
   derniere = 0, // instant de la dernière bonne note
   derniereErreur = 0,
   doute = null, // fausse note entendue au micro, à confirmer : {k, t}
-  affiche = 0; // position dessinée, qui rejoint l'étape en douceur
+  affiche = 0, // position dessinée, qui rejoint l'étape en douceur
+  pageLibre = false; // l'élève a fait défiler la page : on ne la ramène pas
 
 function ditAttendues() {
   const [e] = etat.ecoutes;
   if (!e) return;
-  const noms = [...e.d.att]
+  const noms = (enLecture() && !aide ? [] : [...e.d.att])
     .sort((x, y) => x - y)
     .map(nomNote)
     .filter(Boolean)
@@ -245,79 +400,102 @@ function ditAttendues() {
   info(noms ? 'À toi : ' + noms : 'À toi');
 }
 
+/** Étape à jouer à partir de `i` : {i, tour}. `tour` : la boucle recommence. Rien à la fin du morceau. */
+function aJouer(i) {
+  const { s, e } = bornes(),
+    cherche = i => {
+      while (i < e && !attendues(i).length) i++;
+      return i < e ? i : -1;
+    },
+    ici = cherche(i);
+  if (ici >= 0) return { i: ici, tour: false };
+  const debut = etat.plage ? cherche(s) : -1;
+  return debut >= 0 ? { i: debut, tour: true } : null;
+}
+
 /** Attend la prochaine étape à jouer. `precedentes` : notes que l'on vient d'entendre. */
-function vise(t = ac.currentTime, precedentes = null) {
-  const { s, e } = bornes();
-  let i = etat.position;
-  while (i < e && !attendues(i).length) i++;
-  if (i >= e) {
-    if (!etat.plage) {
-      termine();
-      return;
-    }
+function vise(t = maintenant(), precedentes = null) {
+  const but = aJouer(etat.position);
+  if (!but) {
+    if (!etat.plage) termine();
+    else interrompu('Aucune note à jouer dans cette boucle avec cette main.');
+    return;
+  }
+  if (but.tour) {
     // boucle : nouveau passage
     acquiert();
     etat.resultats = {};
     partition.dessinePoints();
-    for (i = s; i < e && !attendues(i).length;) i++;
-    if (i >= e) {
-      arreter();
-      toast('Aucune note à jouer dans cette boucle avec cette main.');
-      return;
-    }
   }
+  const { i } = but;
   etat.position = i;
-  const notes = attendues(i),
-    d = new Ecoute(ac.sampleRate, reglages.seuil);
-  d.attendre(
-    notes.map(n => n.k),
-    t,
-    precedentes,
-  );
-  if (dejaTrouvees?.i == i) for (const k of dejaTrouvees.ok) if (d.att.includes(k)) d.ok.add(k);
-  etat.ecoutes = [{ d, i }];
-  rate = false;
+  if (etat.ecoutes[0]?.i != i) etat.ecoutes = [arme(i, t, precedentes)];
+  const [{ d, fausses }] = etat.ecoutes;
+  if (dejaTrouvees?.i == i) {
+    for (const k of dejaTrouvees.ok) if (d.att.includes(k)) d.ok.add(k);
+    fausses.push(...dejaTrouvees.fausses);
+  } else aide = false;
+  if (source == 'Micro')
+    while (etat.ecoutes.length <= EN_AVANCE) {
+      const suite = aJouer(etat.ecoutes.at(-1).i + 1);
+      if (!suite) break;
+      etat.ecoutes.push(arme(suite.i, t, precedentes));
+    }
+  debutEtape = t;
   nbTrouvees = 0;
   derniere = 0;
   derniereErreur = 0;
   doute = null;
-  allume(notes);
+  montreTouches();
   ditAttendues();
 }
 
-function avanceAttente(t) {
+/** Fait avancer le jeu avec ce qui a été entendu jusqu'à l'instant `t`. */
+function jugeAttente(t) {
   const [e] = etat.ecoutes;
   if (!e) return;
-  const { d } = e;
+  const { d } = e,
+    fausse = source == 'Micro' && nouvellesFausses(t, [e]).find(k => !douteuse(k, e.i));
   if (d.ok.size != nbTrouvees) {
     nbTrouvees = d.ok.size;
     derniere = t;
+    if (enLecture()) montreTouches();
     d.ok.forEach(valide);
   } else if (!nbTrouvees) {
     // le micro doute parfois à l'attaque : on n'annonce une erreur que si la bonne note n'arrive pas
-    if (d.faux && !doute && t - derniereErreur > 1) doute = { k: d.faux, t };
-    if (doute && t - doute.t > 0.3) {
+    if (fausse && t - derniereErreur > 1) doute = { k: fausse, t };
+    if (doute && t - doute.t > DOUTE) {
       derniereErreur = t;
-      fausseNote(doute.k);
+      fausseNote(doute.k, e);
       doute = null;
     }
   }
-  if (d.fini() || (assez(d) && t - derniere > 0.35)) {
-    etapeSuivante(!rate, d.att);
-    if (!etat.marche) return;
+  if (d.fini() || (assez(d) && t - derniere > 0.35)) etapeSuivante(!e.fausses.length, d.att, t);
+  else if (enLecture() && !aide && (e.fausses.length >= AIDE_ERREURS || t - debutEtape > AIDE_ATTENTE)) {
+    aide = true;
+    montreTouches();
+    d.ok.forEach(valide);
+    if ($('info').className != 'ko') ditAttendues(); // sinon la consigne revient après l'erreur
   }
+}
+function dessineAttente() {
   affiche += (etat.etapes[etat.position].sec - affiche) * 0.22;
   dessineChute(affiche);
-  partition.placeCurseur(etat.position);
+  partition.placeCurseur(etat.position, false, undefined, !etat.tenue && !pageLibre);
 }
 
-function etapeSuivante(ok, entendues = null) {
+function etapeSuivante(ok, entendues = null, t = maintenant()) {
   entendues?.forEach(clignoteVert);
   if (ok) partition.coche();
-  note(etat.position, ok);
+  const passee = etat.ecoutes.shift();
+  note(etat.position, ok, etat.resultats, { erreurs: erreurs(passee, !entendues) });
   etat.position++;
-  dejaTrouvees = null;
-  vise(ac.currentTime, entendues);
+  oublieEtape();
+  if (entendues && etat.ecoutes.length) avanceEcoutes(passee, etat.ecoutes[0]);
+  else {
+    oublieEcoutes();
+  }
+  vise(t, entendues);
 }
 export const passeEtape = () => etat.marche == 'attente' && etat.ecoutes.length && etapeSuivante(false);
 
@@ -334,6 +512,11 @@ let base = 0, // instant audio où sonne `baseSec`
 
 const quand = sec => base + (sec - baseSec) / etat.vitesse;
 
+function bat(at, accent) {
+  clic(at, accent);
+  ignore(at, at + 0.1);
+}
+
 function partAuTempo() {
   const { etapes, position, vitesse } = etat;
   ouvreJeu();
@@ -347,11 +530,12 @@ function partAuTempo() {
   tourFini = null;
   resProgramme = etat.resultats;
   etat.ecoutes = [];
-  if (reglages.decompte) {
+  partition.effaceFausses();
+  if (reglages.decompte && !avantEcoute) {
     const mesure = etapes.slice(0, position + 1).findLast(s => s.debutMesure) || etapes[0],
       n = mesure.nbTemps < 3 ? mesure.nbTemps * 2 : mesure.nbTemps,
       duree = mesure.temps / vitesse;
-    for (let k = 0; k < n; k++) clic(base + k * duree, !k);
+    for (let k = 0; k < n; k++) bat(base + k * duree, !k);
     decompte = { debut: base, n, duree };
     base += n * duree;
   }
@@ -371,13 +555,13 @@ function programme() {
       if (fin > limite) return;
       if (!plage) {
         // on laisse le temps de jouer la dernière note
-        if (t >= fin + (marche == 'tempo' ? TOLERANCE_APRES + 0.05 : 0)) termine();
+        if (marche == 'tempo' ? maintenant() >= fin + TOLERANCE_APRES + 0.05 : t >= fin) termine();
         return;
       }
       base = Math.max(fin, t);
       baseSec = etapes[s].sec;
       prochaine = s;
-      resProgramme = {};
+      if (marche != 'ecoute') resProgramme = {};
       continue;
     }
     const etape = etapes[prochaine];
@@ -389,16 +573,14 @@ function programme() {
     }
     if (marche == 'ecoute')
       for (const n of etape.notes) if (active(n.h)) joueNote(n.k, at, n.d / etat.vitesse);
-    if (reglages.metro) etape.clics.forEach((c, k) => clic(at + c / etat.vitesse, !k));
+    if (reglages.metro) etape.clics.forEach((c, k) => bat(at + c / etat.vitesse, !k));
     file.push({ at, i: prochaine, res: resProgramme });
     const notes = marche == 'tempo' ? attendues(prochaine) : [];
     if (notes.length) {
-      const d = new Ecoute(ac.sampleRate, reglages.seuil);
-      d.attendre(
-        notes.map(n => n.k),
-        Math.max(t - 0.05, at - TOLERANCE_AVANT),
+      const debut = Math.max(maintenant() - 0.05, at - TOLERANCE_AVANT);
+      etat.ecoutes.push(
+        arme(prochaine, debut, null, { at, limite: at + TOLERANCE_APRES, res: resProgramme }),
       );
-      etat.ecoutes.push({ d, i: prochaine, at, limite: at + TOLERANCE_APRES, res: resProgramme });
     }
     prochaine++;
   }
@@ -418,6 +600,8 @@ function avanceTempo(t) {
   }
   let change = false;
   while (file.length && file[0].at <= t) {
+    // jouée en trop après son verdict, une fausse note resterait affichée
+    if (jouee && !etat.ecoutes.some(e => e.i == jouee.i)) partition.effaceFausses(jouee.i);
     jouee = file.shift();
     decompte = null;
     etat.position = jouee.i;
@@ -436,8 +620,8 @@ function avanceTempo(t) {
   }
   const avant = tenues.length;
   tenues = tenues.filter(n => n.fin > t);
-  if (change || avant != tenues.length) allume(tenues);
-  if (etat.marche == 'tempo') jugeTempo(t, change || avant != tenues.length);
+  if (change || avant != tenues.length) allume(enLecture() ? [] : tenues);
+  if (etat.marche == 'tempo') jugeTempo(maintenant(), change || avant != tenues.length);
   if (!jouee) return;
   const s = etapes[jouee.i],
     suivante = etapes[jouee.i + 1],
@@ -460,7 +644,11 @@ function jugeTempo(t, rallume) {
     }
     const ok = assez(e.d);
     if (!ok && t < e.limite) return true;
-    note(e.i, ok, e.res);
+    // rien de juste et une fausse note entendue : le micro peut l'affirmer
+    if (!ok && e.doute && !e.d.ok.size && !e.fausses.length)
+      e.fausses.push({ k: e.doute, pour: visee(e.doute, e) });
+    note(e.i, ok, e.res, { erreurs: erreurs(e, !ok), fausses: ok ? [] : e.fausses });
+    partition.effaceFausses(e.i);
     return false;
   });
   if (tourFini && !etat.ecoutes.some(e => e.res === tourFini)) {
@@ -473,6 +661,10 @@ function jugeTempo(t, rallume) {
 /** Ce que fera ▶, dit avant de le toucher. */
 function ditConsigne() {
   if (!etat.pret) return;
+  if (endormi && etat.mode == 'attente' && !enPause) {
+    info(endormi, 'aide');
+    return;
+  }
   const { r, l } = etat.mains,
     main = r && l ? 'des deux mains' : r ? 'la main droite' : 'la main gauche';
   info(
@@ -492,38 +684,73 @@ function choisitMode() {
   const mode = ecouteSeule() ? 'ecoute' : reglages.attendre ? 'attente' : 'tempo';
   if (mode != etat.mode) neuf = true;
   etat.mode = mode;
-  for (const h of ['r', 'l']) presse($('h' + h), etat.mains[h]);
-  presse($('ecouter'), mode == 'ecoute');
-  $('attend').setAttribute('aria-checked', String(mode == 'attente'));
+  // pendant « Écouter », les boutons montrent ce que l'élève va retrouver
+  const mains = avantEcoute?.mains ?? etat.mains;
+  for (const h of ['r', 'l']) presse($('h' + h), mains[h]);
+  $('attend').setAttribute('aria-checked', String((mains.r || mains.l) && reglages.attendre));
+  dessineEcouter();
+  montreLecture();
   if (!etat.marche) ditConsigne();
 }
+function dessineEcouter() {
+  const b = $('ecouter'),
+    oui = !!avantEcoute;
+  presse(b, oui);
+  b.setAttribute('aria-label', oui ? 'Arrêter l’écoute' : 'Écouter le morceau');
+  b.replaceChildren(
+    icone(
+      oui
+        ? '<rect x="6" y="6" width="12" height="12" rx="2"/>'
+        : '<path d="M4 9.500v5h3.500L12 18V6L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+    ),
+    creer('span', { textContent: oui ? 'Arrêter' : 'Écouter' }),
+  );
+}
 export function basculeAttente() {
-  arreter();
+  interrompt();
   if (ecouteSeule()) {
     // sans main choisie, il n'y a personne à attendre : on les allume
     etat.mains = { r: true, l: !$('hl').disabled };
     memoire.ecrire('mains2', { r: true, l: true });
     reglages.attendre = true;
-    if (etat.pret) allume(attendues(etat.position));
+    if (etat.pret) montreTouches();
   } else reglages.attendre = !reglages.attendre;
   gardeReglages();
   choisitMode();
   if (etat.pret) auRepos();
+  enPause = false;
+  relance();
 }
 
-let mainsAvant = null; // mains à rallumer en quittant l'écoute
-/** Pupitre joue tout, l'élève écoute. Un second toucher rend la main. */
+/** Pupitre joue tout de suite, d'où l'on est. Un second toucher, ou la fin, rend tout comme avant. */
 export function basculeEcoute() {
-  arreter();
-  if (ecouteSeule()) etat.mains = mainsAvant ?? { r: true, l: !$('hl').disabled };
-  else {
-    mainsAvant = etat.mains;
-    etat.mains = { r: false, l: false };
-  }
-  choisitMode();
   if (!etat.pret) return;
-  allume(attendues(etat.position));
+  if (avantEcoute) {
+    finEcoute();
+    relance();
+    return;
+  }
+  const pause = enPause;
+  arreter();
+  avantEcoute = { mains: etat.mains, position: etat.position, neuf, dejaTrouvees, pause };
+  etat.mains = { r: false, l: false };
+  choisitMode();
+  allume([]);
+  demarrer();
+}
+/** Rend les mains, le mode et la place d'avant « Écouter ». */
+function finEcoute() {
+  const avant = avantEcoute;
+  avantEcoute = null;
+  arreter();
+  etat.mains = avant.mains;
+  choisitMode();
+  ({ neuf, dejaTrouvees, position: etat.position } = avant);
+  enPause ||= avant.pause;
+  montreTouches();
+  partition.placeCurseur(etat.position, true);
   auRepos();
+  memorise(); // l'arrêt a enregistré l'endroit écouté
 }
 
 /** `pourcent` de la vitesse écrite. Pendant le jeu, la note en cours garde sa place. */
@@ -548,6 +775,7 @@ export function choisitVitesse(pourcent) {
 
 /** Allume ou éteint une main de l'élève. */
 export function basculeMain(h) {
+  if (avantEcoute) finEcoute();
   const jouait = etat.marche;
   etat.mains[h] = !etat.mains[h];
   memoire.ecrire('mains2', etat.mains);
@@ -555,20 +783,23 @@ export function basculeMain(h) {
   // en pleine attente, changer de main ne fait pas perdre les notes déjà trouvées
   if (jouait == 'attente' && !ecouteSeule() && e) {
     choisitMode();
-    dejaTrouvees = { i: e.i, ok: [...(dejaTrouvees?.ok || []), ...e.d.ok] };
+    dejaTrouvees = { i: e.i, ok: [...(dejaTrouvees?.ok || []), ...e.d.ok], fausses: e.fausses };
+    oublieEcoutes();
     vise();
     return;
   }
   arreter();
   choisitMode();
   if (!etat.pret) return;
-  allume(attendues(etat.position));
+  montreTouches();
   auRepos();
+  if (etat.mains[h]) enPause = false;
+  relance();
 }
 
 // ---------- Boucle ----------
 /** Répète ces mesures, ou plus rien avec null. Rend false si aucune n'est jouée. */
-export function definitBoucle(mesures) {
+function definitBoucle(mesures) {
   const plage = mesures && etapesDeBoucle(mesures),
     impossible = mesures && !plage;
   if (impossible) {
@@ -578,6 +809,7 @@ export function definitBoucle(mesures) {
   etat.boucle = mesures;
   etat.plage = plage || null;
   neuf = true;
+  if (avantEcoute) avantEcoute.neuf = true;
   partition.dessineFonds();
   montreBoucle();
   if (!etat.marche) auRepos();
@@ -586,13 +818,15 @@ export function definitBoucle(mesures) {
 /** Boucle choisie sur la partition : le jeu, s'il était en marche, repart du début de la zone. */
 export function changeBoucle(mesures) {
   const jouait = etat.marche;
-  if (mesures) arreter(); // retirer la boucle n'interrompt rien
-  if (!definitBoucle(mesures) || !mesures) return;
-  const { s, e } = etat.plage,
-    dedans = etat.position >= s && etat.position < e;
-  // la zone reste à l'écran : on ne déplace la lecture que si elle en est sortie
-  if (!dedans) allerA(s);
-  if (jouait) demarrer();
+  if (mesures) arreter(true); // retirer la boucle n'interrompt rien
+  if (definitBoucle(mesures) && mesures) {
+    const { s, e } = etat.plage;
+    // la zone reste à l'écran : on ne déplace la lecture que si elle en est sortie
+    if (etat.position < s || etat.position >= e) allerA(s);
+    enPause = false;
+  }
+  if (jouait && jouait != 'attente') demarrer();
+  else relance();
 }
 
 export function touchePartition({ clientX, clientY }) {
@@ -613,13 +847,18 @@ export function allerAPart(part) {
 
 /** La partition a été poussée au doigt : on se place sur ce qui est sous le curseur. */
 export function suitDefilement() {
-  if (etat.marche || !etat.pret || etat.enPage) return;
+  if (!etat.pret || (etat.marche && etat.marche != 'attente')) return;
+  if (etat.enPage) {
+    pageLibre = true; // la page reste où l'élève l'a mise, jusqu'à la prochaine note
+    return;
+  }
   const i = partition.etapeSousCurseur();
   if (i == etat.position) return;
-  dejaTrouvees = null;
+  arreter(true); // `relance` reprendra quand la partition sera posée
+  oublieEtape();
   neuf = true;
   etat.position = i;
-  allume(attendues(i));
+  montreTouches();
   partition.placeCurseur(i, true, undefined, false);
   auRepos();
 }
@@ -639,7 +878,9 @@ let ouverture = 0,
 export async function ouvrir(m) {
   ouvreEcran(); // avant toute attente : le navigateur exige le geste de l'utilisateur
   const o = ++ouverture;
-  arreter();
+  interrompt();
+  enPause = false;
+  if (reglages.attendre) reveille().catch(() => {}); // le geste vaut aussi pour le son
   // tant que la partition n'est pas chargée, rien ne doit toucher à la précédente
   etat.pret = false;
   $('go').disabled = true;
@@ -647,7 +888,7 @@ export async function ouvrir(m) {
   etat.resultats = {};
   etat.suspectes = [];
   etat.position = 0;
-  dejaTrouvees = null;
+  oublieEtape();
   definitBoucle(null);
   info('');
   partition.dessinePoints();
@@ -697,13 +938,15 @@ async function affichePartition(m, actuelle) {
 
 export function fermer() {
   ouverture++;
-  if (etat.marche) arreter();
+  if (etat.marche || avantEcoute) interrompt();
   else memorise();
   allume([]);
   $('jeu').hidden = true;
   pleinEcran(false);
   $('bib').hidden = false;
   etat.morceau = null;
+  endormi = '';
+  debrancher();
   message('');
 }
 
@@ -711,7 +954,7 @@ export function fermer() {
 export function regrave() {
   if (!etat.pret) return;
   dessineClavier();
-  allume(attendues(etat.position));
+  montreTouches();
   partition.graver();
   montreBoucle();
   nbTrouvees = -1; // remet en vert les notes déjà trouvées
@@ -744,6 +987,7 @@ export function montreAffichage() {
   // la consigne et le décompte doivent se voir même quand le clavier est caché
   $(a.nom == 'partition' ? 'cmd' : 'stage').append($('info'));
   $('jeu').classList.toggle('clavier', a.nom == 'clavier');
+  $('jeu').classList.toggle('lecture', enLecture());
 }
 export function changeAffichage() {
   const i = AFFICHAGES.findIndex(a => a.nom == etat.affichage);
@@ -752,32 +996,37 @@ export function changeAffichage() {
   montreAffichage();
   toast(AFFICHAGES.find(a => a.nom == etat.affichage).titre);
   if (!etat.pret) return;
-  arreter();
+  const ecoutait = etat.marche == 'ecoute';
+  arreter(true);
   $('view').scrollLeft = $('view').scrollTop = 0;
   dessineClavier();
-  allume(attendues(etat.position));
+  montreTouches();
   partition.graver();
   montreBoucle();
   auRepos();
+  if (ecoutait) demarrer();
+  else relance();
 }
 export { choisitMode };
 
 // ---------- Interruptions ----------
 quandJoue({
   note: noteCertaine,
-  perte() {
-    arreter();
-    toast("Le micro s'est arrêté. Touche ▶ pour reprendre.");
-  },
+  son: recoitSon,
+  perte: () => interrompu("Le micro s'est arrêté. Touche ▶ pour reprendre."),
 });
 quandCoupure(() => {
-  if (!etat.marche) return;
-  arreter();
-  toast('Son interrompu. Touche ▶ pour reprendre.');
+  if (etat.marche) interrompu('Son interrompu. Touche ▶ pour reprendre.');
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     // iOS coupe le micro en arrière-plan : les notes compteraient comme ratées
-    if (etat.marche && etat.marche != 'ecoute') arreter();
+    if (etat.marche != 'ecoute') {
+      arreter();
+      debrancher();
+    }
   } else if (etat.marche) gardeEcran(session);
+  else relance();
 });
+// une boîte refermée rend la main ; après l'écran d'essai, qui ferme lui-même son micro
+$('dlg').addEventListener('close', () => setTimeout(relance));

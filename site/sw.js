@@ -1,8 +1,8 @@
 // Service worker : mode hors ligne, et en-têtes d'isolation qui permettent le calcul sur plusieurs cœurs.
 // Ce fichier est un modèle : outils/construire.py en tire site/sw.js.
-const V = 'pupitre-71497006112a';
+const V = 'pupitre-22da47f2c318';
 const LOURD = 'pupitre-lourd';
-const LEGERS = ["LICENCE-AGPL.txt", "ecoute.js", "exemples/au-clair-de-la-lune.xml", "exemples/bach-prelude.xml", "exemples/lettre-a-elise.xml", "exemples/maple-leaf-rag.xml", "icone-180.png", "icone.png", "index.html", "installe.js", "js/api.js", "js/bibliotheque.js", "js/boucle.js", "js/clavier.js", "js/dialogue.js", "js/ecran.js", "js/entrees.js", "js/etat.js", "js/lecteur.js", "js/partition.js", "js/principal.js", "js/reglages.js", "js/resultats.js", "js/son.js", "js/util.js", "licences.html", "manifest.json", "nouveautes.json", "stock.js", "style.css", "vendor/jszip.min.js", "vendor/opensheetmusicdisplay.min.js", "fichiers.json"];
+const LEGERS = ["LICENCE-AGPL.txt", "ecoute-arbres.js", "ecoute.js", "exemples/au-clair-de-la-lune.xml", "exemples/bach-prelude.xml", "exemples/lettre-a-elise.xml", "exemples/maple-leaf-rag.xml", "icone-180.png", "icone.png", "index.html", "installe.js", "js/api.js", "js/bibliotheque.js", "js/boucle.js", "js/capteur.js", "js/clavier.js", "js/dialogue.js", "js/ecran.js", "js/entrees.js", "js/essai.js", "js/etat.js", "js/lecteur.js", "js/micro.js", "js/notes.js", "js/partition.js", "js/principal.js", "js/reglages.js", "js/resultats.js", "js/son.js", "js/util.js", "licences.html", "manifest.json", "nouveautes.json", "stock.js", "style.css", "vendor/jszip.min.js", "vendor/opensheetmusicdisplay.min.js", "fichiers.json"];
 
 self.addEventListener('install', e =>
   e.waitUntil(

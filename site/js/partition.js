@@ -1,14 +1,27 @@
 // La partition : lecture du fichier, étapes à jouer, gravure et repères dessinés par-dessus.
 import { $, creer } from './util.js';
 import { etat, reglages } from './etat.js';
+import { nomEcrit } from './clavier.js';
 
 const NOIRES = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25 },
   TEMPO_DEFAUT = 100,
   // OSMD coupe la ligne à 32 767 px par défaut : un long morceau passerait sur deux lignes
   LARGEUR_MAX = 1e6,
+  LIGNES_MAX = 5, // lignes supplémentaires : plus loin, une fausse note n'est plus lisible
   ETAPES_MAX = 60000; // garde-fou contre une reprise sans fin
 
-let osmd;
+// degré et altération de chaque note, selon que la tonalité va vers les dièses ou les bémols
+const DEGRES = {
+    diese: [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6],
+    bemol: [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6],
+    libre: [0, 0, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6], // comme les noms du clavier
+  },
+  NATURELLES = [0, 2, 4, 5, 7, 9, 11],
+  ORDRE_DIESES = [3, 0, 4, 1, 5, 2, 6]; // fa do sol ré la mi si
+
+let osmd,
+  armures = [], // dièses (ou bémols, en négatif) à la clé de chaque mesure
+  fautes = []; // fausses notes montrées en ce moment : {i, k, pour}
 
 // ---------- Lecture du fichier ----------
 /** Texte MusicXML d'un fichier .musicxml ou .mxl (archive). */
@@ -112,6 +125,11 @@ function construit(bpms) {
   // un tempo vaut jusqu'au suivant dans l'ordre écrit : une reprise retrouve celui de sa mesure
   let bpm = bpms.find(x => x) || TEMPO_DEFAUT;
   const tempoDe = Array.from(osmd.Sheet.SourceMeasures, (_, i) => (bpm = bpms[i] || bpm));
+  let armure = 0;
+  armures = Array.from(
+    osmd.Sheet.SourceMeasures,
+    m => (armure = m.getKeyInstruction(0)?.keyTypeOriginal ?? armure),
+  );
   const c = osmd.cursor;
   c.show();
   c.reset();
@@ -126,7 +144,7 @@ function construit(bpms) {
     sec += (Math.max(0, noire - avant) * 60) / (tempoDe[miAvant] ?? tempoDe[mi]);
     avant = noire;
     bpm = tempoDe[mi];
-    const etape = { sec, mi, m: mesure.MeasureNumber, x: 0, notes: [], clics: [] };
+    const etape = { sec, mi, m: mesure.MeasureNumber, x: 0, notes: [], libres: [], clics: [] };
     if (mi != miAvant || it.currentTimeStamp.RealValue <= mesure.AbsoluteTimestamp.RealValue + 1e-6) {
       const chiffrage = mesure.ActiveTimeSignature,
         unite = chiffrage?.Denominator || 4,
@@ -138,13 +156,21 @@ function construit(bpms) {
     }
     miAvant = mi;
     for (const n of c.NotesUnderCursor()) {
-      if (!n || n.isRest() || n.IsGraceNote || n.IsCueNote) continue;
+      if (!n || n.isRest()) continue;
+      const k = n.halfTone + 12;
+      // appoggiatures, trilles, mordants : permis, jamais demandés
+      if (n.ParentVoiceEntry.OrnamentContainer) etape.libres.push(k - 2, k - 1, k + 1, k + 2);
+      if (n.IsGraceNote || n.IsCueNote) {
+        etape.libres.push(k);
+        continue;
+      }
       const liaison = n.NoteTie;
       if (liaison && liaison.StartNote !== n) continue;
       etape.notes.push({
-        k: n.halfTone + 12,
+        k,
         d: ((liaison ? liaison.Duration : n.Length).RealValue * 4 * 60) / bpm,
         h: main(n.ParentStaff),
+        ecrite: n, // la note d'OSMD, pour retrouver sa place sur la portée
       });
     }
     etapes.push(etape);
@@ -215,6 +241,7 @@ export function graver() {
   enveloppe.marginTop = page ? '' : -haut * osmd.zoom + 'px';
   dessineFonds();
   dessinePoints();
+  dessineFautes();
   placeCurseur(etat.position, true);
 }
 
@@ -234,7 +261,142 @@ export function dessineFonds(boucle = etat.boucle) {
   if (boucle) for (let i = boucle[0]; i <= boucle[1]; i++) ajoute(i, 'bo');
 }
 
-/** Point vert ou rouge sous l'étape `i`, si elle a été jouée. */
+/** Place de la note `n` telle qu'elle est écrite, en unités d'OSMD : centre de la tête, portée, degré. */
+function place(n) {
+  const g = osmd.EngravingRules.GNote(n.ecrite),
+    portee = g?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine;
+  if (!portee || !n.ecrite.Pitch) return null;
+  const { x, y } = g.PositionAndShape.AbsolutePosition,
+    f = n.ecrite.Pitch.FundamentalNote, // demi-tons depuis do
+    alteration = ((((n.k - f + 6) % 12) + 12) % 12) - 6,
+    degre = 7 * Math.round((n.k - alteration - f) / 12) + NATURELLES.indexOf(f);
+  return { x, y, haut: portee.PositionAndShape.AbsolutePosition.y, degre, alteration };
+}
+
+/** Centre de la tête de `n`, en pixels dans #over. */
+export function placeEcran(n) {
+  const p = place(n),
+    u = 10 * osmd.zoom;
+  return p && { x: p.x * u, y: p.y * u };
+}
+
+/** Note écrite pour cette main la plus proche de l'étape `i` : elle dit quelle clé vaut là. */
+function repere(i, h) {
+  const { etapes } = etat;
+  for (let d = 0; d < etapes.length; d++)
+    for (const j of [i - d, i + d]) {
+      const n = etapes[j]?.notes.find(n => n.h == h);
+      if (n) return place(n);
+    }
+  return null;
+}
+
+/** Lignes supplémentaires pour une tête à la hauteur `y`, comptée depuis la ligne du haut. */
+const lignesEnPlus = y => {
+  const l = [];
+  for (let v = -1; v >= y - 0.01; v--) l.push(v);
+  for (let v = 5; v <= y + 0.01; v++) l.push(v);
+  return l;
+};
+
+/** Degré et altération de la note `k`, comme on l'écrirait dans la tonalité de l'étape `i`. */
+function epelle(i, k) {
+  const armure = armures[etat.etapes[i].mi] ?? 0,
+    degre = 7 * Math.floor(k / 12) + DEGRES[armure > 0 ? 'diese' : armure < 0 ? 'bemol' : 'libre'][k % 12],
+    alteration = k - 12 * Math.floor(degre / 7) - NATURELLES[degre % 7];
+  return { armure, degre, alteration, signe: ['bemol', '', 'diese'][alteration + 1] };
+}
+/** Nom de la fausse note `k`, le même sur le clavier que sur la portée. */
+export const nomFausse = (i, k) => nomEcrit(k, epelle(i, k).signe);
+
+/** Où écrire la fausse note `k` jouée à l'étape `i` à la place de `pour` ; `pour` peut manquer. */
+function ouEcrire(i, k, pour) {
+  const etape = etat.etapes[i],
+    { armure, degre, signe } = epelle(i, k),
+    proche = (a, b) => (Math.abs(b.k - (pour ?? k)) < Math.abs(a.k - (pour ?? k)) ? b : a),
+    siennes = etape.notes.filter(n => n.h != 'o'),
+    modele = siennes.length ? siennes.reduce(proche) : null,
+    main = modele?.h ?? (k >= 60 ? 'r' : 'l'),
+    essaie = (h, r) => {
+      if (!r) return null;
+      const y = r.y - r.haut - (degre - r.degre) / 2;
+      return { h, y, haut: r.haut, lignes: lignesEnPlus(y) };
+    };
+  let ici = essaie(main, modele ? place(modele) : repere(i, main));
+  // trop loin de cette portée : l'autre, si la note y tient mieux
+  if (!ici || ici.lignes.length > 2) {
+    const autre = main == 'r' ? 'l' : 'r',
+      la = essaie(autre, repere(i, autre));
+    if (la && (!ici || la.lignes.length < ici.lignes.length)) ici = la;
+  }
+  if (!ici) return null;
+  // une altération plus tôt dans la mesure, ou à la clé, vaut encore : la note naturelle le dit
+  const n = degre % 7,
+    aLaCle = armure > 0 ? ORDRE_DIESES.slice(0, armure) : ORDRE_DIESES.slice(7 + armure),
+    changee =
+      (armure && aLaCle.includes(n)) ||
+      etat.etapes.some(
+        s =>
+          s.mi == etape.mi &&
+          s.notes.some(x => {
+            const p = x.h == ici.h && place(x);
+            return p && p.degre == degre && p.alteration;
+          }),
+      );
+  return {
+    x: (modele && place(modele)?.x) ?? etape.x / (10 * osmd.zoom),
+    signe: signe || (changee ? 'becarre' : ''),
+    ...ici,
+  };
+}
+
+const SIGNES = {
+  diese: 'M-.25 -1.2V1.35M.25 -1.35V1.2M-.55 -.3L.55 -.6M-.55 .6L.55 .3',
+  bemol: 'M-.35 -1.7V.65C.2 .3 .5 0 .4 -.3C.2 -.6 -.2 -.4 -.35 -.1',
+  becarre: 'M-.3 -1.4V.6L.3 .4M.3 1.4V-.6L-.3 -.4',
+};
+/** Une tête à la hauteur `y`, de demi-hauteur `r`, tient-elle dans ce que l'écran montre ou peut montrer ? */
+function visible(y, r) {
+  const o = $('over').getBoundingClientRect(),
+    { top, bottom } = etat.enPage ? o : $('view').getBoundingClientRect();
+  return o.top + y - r >= top && o.top + y + r <= bottom;
+}
+/** Tête de note rouge, à côté de la note attendue. */
+function dessineFausse(ou, i, k, pour, plus = '') {
+  const p = etat.cadres[etat.etapes[i].mi] && ouEcrire(i, k, pour);
+  if (!p || p.lignes.length > LIGNES_MAX) return;
+  const u = 10 * osmd.zoom,
+    e = creer('i', { className: 'fausse ' + plus });
+  if (!visible((p.haut + p.y) * u, u / 2)) return;
+  // le repère est au centre de la tête
+  const lignes = p.lignes.map(v => `M-1 ${v - p.y}H1`).join('');
+  e.innerHTML = `<svg viewBox="-3 -6 6 12"><path d="${lignes}"/><ellipse rx=".64" ry=".46" transform="rotate(-20)"/>${
+    p.signe ? `<path class="signe" transform="translate(-1.35 0)" d="${SIGNES[p.signe]}"/>` : ''
+  }</svg>`;
+  Object.assign(e.dataset, { k, i });
+  // l'altération se lit entre les deux têtes
+  e.style.cssText = `left:${(p.x + (p.signe ? 2.7 : 1.7) - 3) * u}px;top:${(p.haut + p.y - 6) * u}px;width:${6 * u}px;height:${12 * u}px`;
+  $(ou).append(e);
+}
+function dessineFautes() {
+  $('fautes').replaceChildren();
+  for (const f of fautes) dessineFausse('fautes', f.i, f.k, f.pour);
+}
+/** Montre la fausse note `k`, jouée à l'étape `i` au lieu de `pour`. */
+export function montreFausse(i, k, pour) {
+  if (fautes.some(f => f.i == i && f.k == k)) return;
+  fautes.push({ i, k, pour });
+  dessineFautes();
+}
+/** Efface les fausses notes de l'étape `i` (ou toutes), ou seulement celles jouées au lieu de `pour`. */
+export function effaceFausses(i, pour) {
+  const reste = fautes.filter(f => i != null && (f.i != i || (pour != null && f.pour != pour)));
+  if (reste.length == fautes.length) return;
+  fautes = reste;
+  dessineFautes();
+}
+
+/** Point vert ou rouge sous l'étape `i`, si elle a été jouée ; ses notes ratées sont entourées. */
 export function dessinePoint(i) {
   const s = etat.etapes[i],
     r = etat.resultats[i],
@@ -243,6 +405,15 @@ export function dessinePoint(i) {
   const e = creer('i', { className: 'pt' });
   e.style.cssText = `left:${s.x}px;top:${q.y + q.h - 10}px;background:var(--${r.ok ? 'ok' : 'ko'})`;
   $('pts').append(e);
+  const u = 10 * osmd.zoom;
+  for (const n of s.notes) {
+    const p = r.erreurs?.[n.k] && r.mains.includes(n.h) && placeEcran(n);
+    if (!p) continue;
+    const c = creer('i', { className: 'ratee' });
+    c.style.cssText = `left:${p.x}px;top:${p.y}px;width:${2.1 * u}px;height:${1.8 * u}px`;
+    $('pts').append(c);
+  }
+  for (const { k, pour } of r.fausses ?? []) dessineFausse('pts', i, k, pour, 'passee');
 }
 export function dessinePoints() {
   $('pts').replaceChildren();
@@ -266,7 +437,7 @@ export function placeCurseur(i, saut = false, x = undefined, defile = true) {
   $('prog').setAttribute('aria-valuenow', Math.round(part));
   $('prog').setAttribute('aria-valuetext', `mesure ${s.m}`);
   if (!defile) {
-    defilement = x;
+    defilement = etat.enPage ? x : vue.scrollLeft;
     return;
   }
   if (etat.enPage) {
@@ -274,7 +445,8 @@ export function placeCurseur(i, saut = false, x = undefined, defile = true) {
       vue.scrollTo({ top: Math.max(0, q.y - 20), behavior: saut || calme.matches ? 'auto' : 'smooth' });
   } else {
     defilement = saut ? x : defilement + (x - defilement) * 0.25;
-    vue.scrollLeft = defilement;
+    // posée, la partition reste libre de suivre la molette ou le doigt
+    if (Math.abs(vue.scrollLeft - defilement) >= 1) vue.scrollLeft = defilement;
   }
 }
 export const cacheCurseur = () => ($('cur').style.display = 'none');

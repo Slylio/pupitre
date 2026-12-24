@@ -1,6 +1,6 @@
 // Le clavier dessiné en bas et les notes qui descendent vers lui.
 import { $, creer } from './util.js';
-import { active, etat, reglages } from './etat.js';
+import { active, enLecture, etat, reglages } from './etat.js';
 
 const NOIRES = [1, 3, 6, 8, 10],
   NOMS = {
@@ -11,6 +11,13 @@ const NOIRES = [1, 3, 6, 8, 10],
   TEMPS_VISIBLES = 5; // hauteur de la zone de chute, en temps
 
 export const nomNote = k => NOMS[reglages.noms]?.[k % 12] ?? '';
+/** Nom de `k` tel que la partition l'écrit : `signe` vaut 'diese', 'bemol' ou rien. */
+export const nomEcrit = (k, signe) =>
+  ({ diese: nomNote(k - 1) && nomNote(k - 1) + '♯', bemol: nomNote(k + 1) && nomNote(k + 1) + '♭' })[signe] ??
+  nomNote(k);
+/** Nom avec l'octave, même sans nom affiché ailleurs : « si3 », ou « B4 » (le do du milieu est do3 ou C4). */
+export const nomPrecis = k =>
+  (NOMS[reglages.noms] ?? NOMS.fr)[k % 12] + (Math.floor(k / 12) - (reglages.noms == 'en' ? 1 : 2));
 
 let touches = {}, // hauteur -> élément
   places = {}, // hauteur -> [gauche, largeur] en %
@@ -88,11 +95,19 @@ export function clignoteVert(k) {
     if (!allumees.includes(k)) e.removeAttribute('data-nom');
   }, 320);
 }
-export function clignoteRouge(k) {
+const rouges = {}; // hauteur -> minuterie qui éteint la touche
+/** Touche jouée à tort : rouge, avec le nom de la note. */
+export function clignoteRouge(k, nom) {
   const e = touches[k];
   if (!e) return;
+  clearTimeout(rouges[k]);
   e.classList.add('ko');
-  setTimeout(() => e.classList.remove('ko'), 550);
+  e.dataset.nom = nom;
+  rouges[k] = setTimeout(() => {
+    e.classList.remove('ko');
+    if (allumees.includes(k)) e.dataset.nom = nomNote(k);
+    else e.removeAttribute('data-nom');
+  }, 1000);
 }
 
 const toile = $('lane'),
@@ -113,6 +128,7 @@ export function dessineChute(pos) {
   }
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.clearRect(0, 0, W, H);
+  if (enLecture()) return; // ce qui descend dirait la note avant qu'elle soit lue
   ctx.fillStyle = '#ffffff12';
   for (const k in places) if (k % 12 == 0) ctx.fillRect((places[k][0] * W) / 100, 0, 1, H);
   const visible = (etapes.find(s => s.debutMesure)?.temps || 0.6) * TEMPS_VISIBLES,

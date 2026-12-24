@@ -7,10 +7,8 @@ import { boite, ouverte } from './dialogue.js';
 import { montreReglages } from './reglages.js';
 import { prepareBoucle } from './boucle.js';
 
-const basculeJeu = () => (etat.marche ? lecteur.arreter() : lecteur.demarrer());
-
 // ---------- Commandes du lecteur ----------
-$('go').onclick = basculeJeu;
+$('go').onclick = lecteur.basculeJeu;
 $('deb').onclick = lecteur.auDebut;
 $('saut').onclick = lecteur.passeEtape;
 $('hr').onclick = () => lecteur.basculeMain('r');
@@ -41,7 +39,7 @@ addEventListener('keydown', e => {
   const actions = {
     Space() {
       document.activeElement?.blur?.(); // sinon le bouton qui a le focus réagit aussi
-      basculeJeu();
+      lecteur.basculeJeu();
     },
     ArrowRight: () => lecteur.changeMesure(1),
     ArrowLeft: () => lecteur.changeMesure(-1),
@@ -53,24 +51,57 @@ addEventListener('keydown', e => {
 
 // pousser la partition au doigt déplace la lecture ; le défilement que fait Pupitre lui-même est ignoré
 let pousse = false,
+  doigt = false, // encore posé
+  depart = 0,
+  connu = 0, // endroit au dernier défilement vu : le navigateur défile parfois avant d'annoncer le geste
   finPousse;
-const vue = $('view');
+const vue = $('view'),
+  endroit = () => vue.scrollLeft + vue.scrollTop;
 function oubliePousse() {
   clearTimeout(finPousse);
-  pousse = false;
+  pousse = doigt = etat.tenue = false;
+}
+/** L'élan continue après le doigt : la partition n'est posée qu'un moment après le dernier mouvement. */
+function attendFinPousse() {
+  clearTimeout(finPousse);
+  finPousse = setTimeout(() => {
+    if (doigt) return;
+    oubliePousse();
+    if (!etat.marche && etat.pret) lecteur.relance();
+  }, 600);
+}
+function commencePousse({ type }) {
+  if (!pousse) depart = connu;
+  pousse = etat.tenue = true;
+  doigt = type != 'wheel';
+  if (!doigt) attendFinPousse();
 }
 for (const type of ['pointerdown', 'wheel', 'touchstart'])
-  vue.addEventListener(type, () => (pousse = true), { passive: true });
+  vue.addEventListener(type, commencePousse, { passive: true });
+// au doigt, « pointercancel » dit seulement que le défilement commence : c'est « touchend » qui compte
+for (const type of ['pointerup', 'touchend', 'touchcancel'])
+  addEventListener(
+    type,
+    () => {
+      if (!doigt) return;
+      doigt = false;
+      attendFinPousse();
+    },
+    { passive: true },
+  );
 vue.addEventListener(
   'scroll',
   () => {
-    if (!pousse || etat.marche) return;
+    connu = endroit();
+    // le reste d'un mouvement du jeu lui-même n'est pas un geste
+    if (!pousse || (etat.marche && Math.abs(connu - depart) < 10)) return;
     lecteur.suitDefilement();
-    clearTimeout(finPousse);
-    finPousse = setTimeout(() => (pousse = false), 600); // l'élan continue après le doigt
+    attendFinPousse();
   },
   { passive: true },
 );
+// après un long silence ou un refus du navigateur, un toucher n'importe où relance l'écoute
+document.addEventListener('click', () => lecteur.eveille());
 
 // Safari zoome parfois au double toucher malgré la feuille de style. Le second toucher rapproché est
 // annulé, et son clic refait à la main pour que rien ne se perde.

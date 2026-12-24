@@ -6,7 +6,7 @@ export default [
   js.configs.recommended,
   {
     files: ['site/*.js'],
-    ignores: ['site/ecoute.js'],
+    ignores: ['site/ecoute.js', 'site/ecoute-arbres.js'],
     languageOptions: {
       sourceType: 'script',
       globals: {
@@ -20,12 +20,16 @@ export default [
     rules: { 'no-empty': ['error', { allowEmptyCatch: true }] },
   },
   {
-    files: ['site/js/*.js', 'site/ecoute.js'],
+    files: ['site/js/*.js', 'site/ecoute.js', 'site/ecoute-arbres.js'],
     languageOptions: {
       sourceType: 'module',
       globals: { ...globals.browser, opensheetmusicdisplay: 'readonly', JSZip: 'readonly' },
     },
     rules: { 'no-empty': ['error', { allowEmptyCatch: true }] },
+  },
+  {
+    files: ['site/js/capteur.js'],
+    languageOptions: { globals: globals.audioWorklet },
   },
   {
     files: ['site/conv/*.js'],

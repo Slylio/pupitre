@@ -16,7 +16,13 @@ Au premier lancement, il télécharge 225 Mo ; ensuite, il marche sans internet.
 ## Organisation
 
 - `site/js/` : le lecteur et la bibliothèque (modules, sans outil de construction)
-- `site/ecoute.js` : reconnaissance des notes au micro
+- `site/js/micro.js`, `capteur.js` : son brut du micro, daté, sans trou même si la page se fige
+- `site/ecoute.js` : reconnaissance des notes. `Oreille` reçoit le son, date les attaques et compare l'après à l'avant ;
+  `Ecoute` dit si les notes attendues d'une étape viennent d'être jouées (`ok`, `quand`), ou une autre (`faux`)
+- `site/ecoute-arbres.js` : petits arbres de décision, que lit `ecoute.js`, appris sur des prises simulées à partir de pianos libres ; ne pas modifier à la main
+- `site/js/notes.js` : à quelle étape compte chaque note jouée, et lesquelles sont fausses
+- `site/js/essai.js` : écran « Tester le micro » (Réglages > Micro > Tester) : niveau, dernière note reconnue, et
+  enregistrement de 20 s à envoyer (`micro.wav` et `micro.json` : notes, bruit de fond, réglages du micro)
 - `site/stock.js` : données gardées sur l'appareil (IndexedDB), file de conversion, sauvegarde
 - `site/installe.js`, `outils/sw.modele.js` : installation et mode hors ligne
 - `site/conv/`, `outils/python/` : lecture des PDF (homr dans Pyodide, modèles dans ONNX Runtime Web)
@@ -31,7 +37,12 @@ Au premier lancement, il télécharge 225 Mo ; ensuite, il marche sans internet.
     npm install
     npx eslint . && npx prettier --check .
     npm test
+    TABLEAU=1 node --test tests/ecoute.test.js   # banc d'essai : taux de reconnaissance par cas
     python outils/construire.py --rapide   # après toute modification de site/
+
+Le banc d'essai mélange les échantillons de piano du site et du bruit (`tests/ecoute.simulateur.js`) : notes justes,
+voisines, répétées, accords, pédale, gammes rapides. `tests/micro.test.js` va du micro de Chrome jusqu'au bilan.
+Les essais du navigateur sont sensibles à la charge : les lancer un fichier à la fois sur une petite machine.
 
 ## Licence
 

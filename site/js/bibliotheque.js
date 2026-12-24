@@ -1,5 +1,5 @@
 // La bibliothèque : dossiers, morceaux, ajout, déplacement, recherche.
-import { $, creer, icone, memoire, presse, toast } from './util.js';
+import { $, creer, icone, memoire, partage, presse, toast } from './util.js';
 import { api, montreOriginal } from './api.js';
 import { boite, ferme, saisie } from './dialogue.js';
 
@@ -389,20 +389,14 @@ function menu(source, estDossier, nom) {
 
 async function montreErreur(m) {
   const f = await window.API.diagnostic(m.id).catch(() => null);
-  const envoie = async () => {
-    try {
-      if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] });
-      else {
-        const u = URL.createObjectURL(f);
-        creer('a', { href: u, download: f.name }).click();
-        setTimeout(() => URL.revokeObjectURL(u), 60000);
-      }
-    } catch (e) {
-      if (e.name != 'AbortError') toast("L'enregistrement a échoué.");
-    }
-  };
   const boutons = f
-    ? [creer('button', { className: 'b p', textContent: 'Enregistrer le diagnostic', onclick: envoie })]
+    ? [
+        creer('button', {
+          className: 'b p',
+          textContent: 'Enregistrer le diagnostic',
+          onclick: () => partage(f),
+        }),
+      ]
     : [];
   boite('Conversion impossible', 'Fermer', creer('p', { textContent: m.message }), ...boutons);
 }

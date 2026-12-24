@@ -6,13 +6,15 @@ const ECHANTILLONS = [
   102, 105, 108,
 ];
 const DELAI_REPRISE = 3000, // ms : iOS peut ne jamais répondre à resume() pendant un appel
+  ECHO = 0.4, // s : durée pendant laquelle le micro peut prendre une note de l'appli pour celle de l'élève
   DELAI_COUPURE = 500; // ms : changer de session audio coupe parfois le son un court instant
 
 export let ac = null;
 let sortie = null,
   jeu = null, // sortie des notes de l'accompagnement, coupée d'un coup à l'arrêt
   surCoupure = () => {};
-const sons = {};
+const sons = {},
+  jouees = []; // dernières notes sorties du haut-parleur : {k, at}
 
 export const quandCoupure = f => (surCoupure = f);
 
@@ -23,8 +25,8 @@ export function session(type) {
   } catch {}
 }
 
-/** Crée ou réveille le son. À appeler depuis un geste. Lève une erreur si l'appareil refuse. */
-export async function reveille() {
+/** Crée ou réveille le son. À appeler depuis un geste. Lève une erreur si l'appareil refuse avant `delai` ms. */
+export async function reveille(delai = DELAI_REPRISE) {
   if (!ac) {
     session('playback');
     ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -34,7 +36,7 @@ export async function reveille() {
     chargePiano();
   }
   if (ac.state == 'running') return;
-  await Promise.race([ac.resume(), new Promise(r => setTimeout(r, DELAI_REPRISE))]);
+  await Promise.race([ac.resume(), new Promise(r => setTimeout(r, delai))]);
   if (ac.state != 'running') throw Error('Le son est occupé par une autre app.');
 }
 function surveille() {
@@ -63,8 +65,14 @@ export function fermeJeu() {
   setTimeout(() => j.disconnect(), 200);
 }
 
+/** Vrai si la note `k`, entendue au micro à l'instant `t`, vient de l'appli : la note jouée ou un de ses harmoniques. */
+export const vientDeNous = (k, t) =>
+  jouees.some(n => [0, 12, 19, 24].includes(Math.abs(n.k - k)) && t > n.at - 0.05 && t < n.at + ECHO);
+
 /** Joue la note `k` à l'instant `at` pendant `duree` secondes. */
 export function joueNote(k, at, duree) {
+  jouees.push({ k, at });
+  if (jouees.length > 40) jouees.shift();
   const cible = jeu ?? sortie,
     gain = ac.createGain(),
     fin = at + Math.max(0.1, duree);
@@ -102,13 +110,42 @@ export function joueNote(k, at, duree) {
   }
 }
 
+let tictac = null; // [temps, premier temps]
+/**
+ * Un souffle très bref au-dessus de 5 kHz, plus haut que toutes les notes du piano : le micro n'y
+ * entend jamais une note, et le métronome s'entend malgré le piano.
+ */
+function prepareClics() {
+  tictac = [
+    [7500, 0.016],
+    [5600, 0.03],
+  ].map(([frequence, duree]) => {
+    const n = Math.floor(ac.sampleRate * duree * 3),
+      son = ac.createBuffer(1, n, ac.sampleRate),
+      x = son.getChannelData(0),
+      w = (2 * Math.PI * frequence) / ac.sampleRate,
+      r = 0.93; // résonance étroite autour de `frequence`
+    for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1) * Math.exp((-10 * i) / n);
+    for (let passe = 0; passe < 2; passe++) {
+      let a = 0,
+        b = 0,
+        avant = 0;
+      for (let i = 0; i < n; i++) {
+        const y = x[i] - avant + 2 * r * Math.cos(w) * a - r * r * b;
+        avant = x[i];
+        b = a;
+        x[i] = a = y;
+      }
+    }
+    const crete = x.reduce((m, y) => Math.max(m, Math.abs(y)), 0);
+    for (let i = 0; i < n; i++) x[i] *= (0.5 / crete) * Math.min(1, (n - i) / 60);
+    return son;
+  });
+}
 export function clic(at, accent) {
-  const o = ac.createOscillator(),
-    g = ac.createGain();
-  o.frequency.value = accent ? 1600 : 1050;
-  g.gain.setValueAtTime(0.18, at);
-  g.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
-  o.connect(g).connect(jeu ?? sortie);
-  o.start(at);
-  o.stop(at + 0.06);
+  if (!tictac) prepareClics();
+  const s = ac.createBufferSource();
+  s.buffer = tictac[+!!accent];
+  s.connect(jeu ?? sortie);
+  s.start(at);
 }

@@ -1,8 +1,11 @@
 {
-  "id": "8",
+  "id": "9",
   "points": [
-    "La lecture des notes est plus rapide pendant la conversion.",
-    "« … » sur un morceau dit en combien de temps il a été converti.",
-    "À l'essai, dans les réglages d'un morceau : utiliser la puce graphique, si l'appareil le permet."
+    "Le micro reconnaît bien mieux tes notes : jeu doux, graves, aigus, notes rapides. Pour vérifier chez toi : Réglages, « Tester le micro ».",
+    "Tes fausses notes s'affichent en rouge, sur le clavier et sur la partition.",
+    "Mode lecture, dans les réglages : tu lis la partition, et les touches ne s'allument que si tu bloques.",
+    "« M'attendre » démarre tout seul : ouvre un morceau et joue.",
+    "« Écouter » marche en un toucher, puis te rend la main là où tu en étais.",
+    "Corrigé : la partition pouvait revenir au début quand tu la faisais défiler."
   ]
 }

@@ -57,3 +57,17 @@ export function info(texte, classe = '') {
   $('info').textContent = texte;
   $('info').className = classe;
 }
+
+/** Donne ce fichier à l'élève : feuille de partage si elle existe, sinon téléchargement. Depuis un geste. */
+export async function partage(f) {
+  try {
+    if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] });
+    else {
+      const u = URL.createObjectURL(f);
+      creer('a', { href: u, download: f.name }).click();
+      setTimeout(() => URL.revokeObjectURL(u), 60000);
+    }
+  } catch (e) {
+    if (e.name != 'AbortError') toast("L'enregistrement a échoué.");
+  }
+}

@@ -399,11 +399,6 @@ input {
   }
 }
 
-/* pendant le jeu, la place revient à « Passer » */
-.marche #ecouter {
-  display: none;
-}
-
 /* Lecteur */
 #jeu {
   height: 100%;
@@ -432,6 +427,23 @@ input {
   color: var(--mut);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+/* vumètre du micro */
+.niv {
+  flex: none;
+  width: 44px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.niv i {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  transform: scaleX(0);
+  transform-origin: left;
 }
 /* la barre fait 6 px, sa zone de toucher 28 */
 #prog {
@@ -551,7 +563,7 @@ input {
   --t: var(--ok);
 }
 #keys b.ko {
-  --t: var(--ko);
+  --t: #e8112d;
 }
 #keys b:is(.r, .l, .o, .ok, .fl, .ko) {
   background: var(--t);
@@ -612,6 +624,9 @@ input {
   color: #fff;
   background: var(--c);
   border-color: var(--c);
+}
+#saut {
+  background: var(--soft);
 }
 #ecouter[aria-pressed='true'] {
   background: var(--ink);
@@ -681,7 +696,7 @@ input {
   box-shadow: 0 6px 24px #0005;
   white-space: nowrap;
 }
-.marche #panneau {
+.joue #panneau {
   display: none !important;
 }
 
@@ -749,6 +764,34 @@ input {
   height: 10px;
   border-radius: 50%;
   margin-left: -5px;
+}
+/* note attendue mais ratée : un trait discret autour d'elle */
+#over .ratee {
+  transform: translate(-50%, -50%);
+  border: 1.5px solid var(--ko);
+  border-radius: 50%;
+  opacity: 0.55;
+}
+/* fausse note, à sa vraie place sur la portée */
+#over .fausse {
+  color: #e8112d;
+  opacity: 0.75;
+}
+#over .fausse.passee {
+  opacity: 0.45;
+}
+.fausse svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke-width: 0.13;
+}
+.fausse ellipse {
+  fill: currentColor;
+  stroke: none;
+}
+.fausse .signe {
+  stroke-width: 0.16;
 }
 #over .coche {
   width: 32px;
@@ -875,7 +918,7 @@ input {
   z-index: 5;
   box-shadow: 0 4px 18px #0006;
 }
-.page:not(.marche) #info {
+.page:not(.marche, .endormi) #info {
   display: none;
 }
 .page #panneau {
@@ -933,6 +976,45 @@ dialog input:not([type='range']) {
 .rg > span {
   flex: 1 1 150px;
 }
+.rg > .b {
+  width: auto;
+  margin: 0;
+}
+#essai .niv {
+  display: block;
+  width: 100%;
+  height: 12px;
+  margin: 0 0 8px;
+  border-radius: 6px;
+}
+#essai p {
+  text-align: center;
+  padding: 4px 0 18px;
+}
+#essai strong {
+  display: block;
+  font-size: 88px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+#essai strong.vu {
+  animation: vu 0.5s ease-out;
+}
+#essai .b {
+  margin: 16px 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+#essai small {
+  display: block;
+  color: var(--mut);
+  font-size: 14px;
+}
+@keyframes vu {
+  0% {
+    color: var(--ok);
+    transform: scale(1.12);
+  }
+}
 .sw {
   width: 56px;
   height: 34px;
@@ -967,6 +1049,21 @@ input[type='range'] {
   width: 150px;
   height: 44px;
   accent-color: var(--ac);
+}
+#revoir {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 6px;
+  padding: 0;
+  list-style: none;
+}
+#revoir li {
+  padding: 4px 12px;
+  border-radius: 14px;
+  background: #ffe3e6;
+  color: #a00020;
+  font-weight: 600;
 }
 #pct {
   font-size: 76px;
@@ -1103,6 +1200,12 @@ input[type='range'] {
   #loop svg {
     display: none;
   }
+  #cmd {
+    grid-template-columns: auto 1fr;
+  }
+  #saut {
+    width: 40px;
+  }
   #cmd > div {
     gap: 6px;
   }
@@ -1163,7 +1266,7 @@ input[type='range'] {
     max-height: none;
     min-height: 0;
   }
-  #jeu:not(.marche) #info {
+  #jeu:not(.marche, .endormi) #info {
     display: none;
   }
   #info {
@@ -1180,6 +1283,31 @@ input[type='range'] {
   #view {
     min-height: 0;
     height: 44%;
+  }
+}
+/* mode lecture : rien ne descend vers le clavier, la place va à la partition */
+.lecture:not(.page) #view {
+  flex: 1 1 0;
+  height: auto;
+}
+.lecture #stage {
+  flex: none;
+  min-height: 0;
+}
+.lecture #lane {
+  flex: none;
+  height: 64px;
+}
+.lecture #keys {
+  height: clamp(84px, 22dvh, 190px);
+}
+@media (max-height: 520px) {
+  .lecture #lane {
+    height: 32px;
+  }
+  .lecture #keys {
+    flex: none;
+    height: 25dvh;
   }
 }
 /* clavier seul : la partition reste gravée, hors de vue, pour garder la position */

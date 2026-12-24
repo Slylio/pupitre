@@ -307,7 +307,7 @@ test("une mise à jour s'applique toute seule en une seule ouverture", async () 
   );
   await page.reload();
   await attends(async () => (await servi()) == 'neuf', 'mise à jour');
-  assert.equal(await page.textContent('#version'), 'Version neuf');
+  await attends(async () => (await page.textContent('#version')) == 'Version neuf', 'numéro de version');
   await page.waitForSelector('dialog[open] #nouv li');
   await page.click('dialog[open] button:text-is("Compris")');
   await page.reload();
@@ -434,6 +434,8 @@ test('les exemples arrivent à la première ouverture et se jouent hors ligne sa
   await contexte.setOffline(true);
   await page.reload();
   await page.click('#inst button:text-is("Plus tard")', { timeout: 20000 }).catch(() => {});
+  // le fil qui capte le micro se charge à part : lui aussi doit être là
+  await page.evaluate(() => new window.AudioContext().audioWorklet.addModule('js/capteur.js'));
   for (const [nom] of EXEMPLES) {
     await page.click(`.c strong:text-is("${nom}")`);
     await page.waitForSelector('#go:enabled', { timeout: 60000 });

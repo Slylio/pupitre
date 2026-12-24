@@ -50,6 +50,7 @@
           <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
         <h1 id="ttl"></h1>
+        <span id="niv" class="niv" hidden aria-hidden="true"><i></i></span>
         <span id="nm"></span>
         <button class="i" id="plein" aria-label="Plein écran" aria-pressed="false" hidden>
           <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
@@ -114,7 +115,9 @@
           </button>
         </div>
         <div>
-          <button class="b" id="saut" hidden>Passer</button>
+          <button class="i" id="saut" aria-label="Passer cette note" hidden>
+            <svg viewBox="0 0 24 24"><path d="M6 5l9 7-9 7zM18.500 5v14" /></svg>
+          </button>
           <button class="b" id="ecouter" aria-pressed="false" aria-label="Écouter le morceau">
             <svg viewBox="0 0 24 24">
               <path
@@ -139,6 +142,7 @@
           <div id="over">
             <div id="fonds"></div>
             <div id="pts"></div>
+            <div id="fautes"></div>
             <div id="cur"><b></b></div>
           </div>
         </div>

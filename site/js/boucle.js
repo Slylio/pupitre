@@ -16,7 +16,7 @@ let choisir = () => {}, // (mesures ou null) : fixe la boucle
 const derniere = () => etat.cadres.length - 1,
   numero = mi => etat.etapes.find(s => s.mi == mi)?.m ?? mi + 1;
 
-export const nomBoucle = ([a, b]) => (a == b ? `Mesure ${numero(a)}` : `Mesures ${numero(a)} à ${numero(b)}`);
+const nomBoucle = ([a, b]) => (a == b ? `Mesure ${numero(a)}` : `Mesures ${numero(a)} à ${numero(b)}`);
 
 // ---------- Poignées ----------
 const poignees = ['debut', 'fin'].map(cote => {
@@ -27,9 +27,12 @@ const poignees = ['debut', 'fin'].map(cote => {
     ev.stopPropagation();
     const [a, b] = etat.boucle;
     e.setPointerCapture(ev.pointerId);
+    etat.tenue = true;
     tire = { fixe: cote == 'debut' ? b : a, x: ev.clientX, y: ev.clientY, mesures: etat.boucle };
     requestAnimationFrame(suitDoigt);
   });
+  // sinon tirer une poignée passerait aussi pour pousser la partition
+  e.addEventListener('touchstart', ev => ev.stopPropagation(), { passive: true });
   e.addEventListener('pointermove', ev => {
     if (tire) Object.assign(tire, { x: ev.clientX, y: ev.clientY });
   });
@@ -37,6 +40,7 @@ const poignees = ['debut', 'fin'].map(cote => {
     if (!tire) return;
     const { mesures } = tire;
     tire = null;
+    etat.tenue = false;
     ignoreClic = true;
     setTimeout(() => (ignoreClic = false), 50);
     choisir(mesures);
