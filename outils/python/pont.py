@@ -38,6 +38,9 @@ from homr import main as H, simple_logging
 from homr.music_xml_generator import XmlGeneratorArguments
 from homr.segmentation import inference_segnet as SEG
 from reliure import relie
+import rythme
+
+rythme.installe()
 
 from homr import number_recognition as NR
 os.makedirs(os.path.dirname(NR.model_path), exist_ok=True); open(NR.model_path, 'w').close()  # présent côté modèles : homr vérifie seulement qu'il existe

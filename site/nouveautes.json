@@ -1,11 +1,8 @@
 {
-  "id": "9",
+  "id": "10",
   "points": [
-    "Le micro reconnaît bien mieux tes notes : jeu doux, graves, aigus, notes rapides. Pour vérifier chez toi : Réglages, « Tester le micro ».",
-    "Tes fausses notes s'affichent en rouge, sur le clavier et sur la partition.",
-    "Mode lecture, dans les réglages : tu lis la partition, et les touches ne s'allument que si tu bloques.",
-    "« M'attendre » démarre tout seul : ouvre un morceau et joue.",
-    "« Écouter » marche en un toucher, puis te rend la main là où tu en étais.",
-    "Corrigé : la partition pouvait revenir au début quand tu la faisais défiler."
+    "Les partitions converties ont un meilleur rythme : quand une note tenue et des notes qui bougent se superposent, la mesure n'est plus décalée.",
+    "Moins de notes à rejouer par erreur : davantage de liaisons de tenue sont reconnues.",
+    "Pour en profiter sur un morceau déjà converti, ouvre son menu et choisis « Refaire la conversion »."
   ]
 }
