@@ -31,18 +31,16 @@ export class Progres {
     const suite = ids.flatMap(id => this.donnees.questions[id]?.suite ?? []);
     return suite.length < minimum ? null : suite.reduce((a, b) => a + b, 0) / suite.length;
   }
-  /** Une question neuve, souvent ratée ou lente revient plus souvent. `sauf` : la précédente. */
+  /**
+   * De 1 (sue) à 1,6 (toujours ratée). L'écart reste petit exprès : plus fort, une note ratée reviendrait sans
+   * cesse, serait donc ratée encore, et chasserait les autres.
+   */
   poids(id) {
     const { suite = [], ms = 0 } = this.donnees.questions[id] ?? {},
       // une erreur récente pèse plus qu'une ancienne ; deux réponses fictives évitent les extrêmes
       n = suite.reduce((a, _, i) => a + 0.85 ** (suite.length - 1 - i), 1),
       rate = (0.5 + suite.reduce((a, x, i) => a + (1 - x) * 0.85 ** (suite.length - 1 - i), 0)) / n;
-    return 0.25 + 2 * rate + Math.min(1, ms / 6000);
-  }
-  choisit(ids, sauf = null, hasard = Math.random) {
-    const L = ids.length > 1 ? ids.filter(id => id !== sauf) : ids;
-    let x = hasard() * L.reduce((a, id) => a + this.poids(id), 0);
-    return L.find(id => (x -= this.poids(id)) <= 0) ?? L.at(-1);
+    return 1 + 0.5 * Math.min(1, rate) + 0.1 * Math.min(1, ms / 6000);
   }
   /** Garde le meilleur score. Rend true s'il est battu. */
   record(nom, valeur) {

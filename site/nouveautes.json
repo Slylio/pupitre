@@ -1,4 +1,8 @@
 {
-  "id": "13",
-  "points": ["Pupitre passe en plein écran dès que tu touches l'écran, et y reste partout."]
+  "id": "14",
+  "points": [
+    "Lecture de notes : l'ordre change vraiment à chaque partie, et la suite ne se devine plus.",
+    "Dans les deux exercices, les notes que tu rates ne prennent plus toute la place.",
+    "Oreille : une même dictée ne revient plus tout de suite."
+  ]
 }

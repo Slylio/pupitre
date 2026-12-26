@@ -152,7 +152,7 @@ test('niveaux : étendue, nombre de notes, lignes supplémentaires, note par not
     });
 });
 
-test('tirage : équilibré sur toute l’étendue, sans répétition', () => {
+test('tirage : équilibré sur toute l’étendue, peu de répétitions', () => {
   for (const cle of CLES)
     for (let niveau = 1; niveau <= 10; niveau++) {
       const t = tirage(cle, niveau),
@@ -164,10 +164,7 @@ test('tirage : équilibré sur toute l’étendue, sans répétition', () => {
       for (const { id } of t.ordre)
         assert.ok(compte[id] > 100 && compte[id] < 900, `${ou} ${id} ${compte[id]}`);
       if (!t.tirages.includes('motif'))
-        assert.ok(
-          S.every((n, i) => !i || n.id != S[i - 1].id),
-          ou,
-        );
+        assert.ok(S.filter((n, i) => i && n.id == S[i - 1].id).length < 0.1 * S.length, ou);
       assert.ok(
         S.every((n, i) => !n.becarre || (!n.alt && S.slice(Math.max(0, i - 12), i).some(x => x.alt))),
       );
@@ -177,14 +174,33 @@ test('tirage : équilibré sur toute l’étendue, sans répétition', () => {
     assert.ok(new Set(suite(tirage('sol', niveau), 40).map(n => n.id)).size >= [0, 5, 0, 10, 0, 15][niveau]);
 });
 
+test('tirage : la suite ne se devine pas et change à chaque partie', () => {
+  // une note récente garde de vraies chances de revenir : au moins la moitié de celles d'un tirage uniforme
+  for (const niveau of [2, 3, 5]) {
+    const t = tirage('sol', niveau),
+      n = t.ordre.length,
+      S = suite(t, 8000).map(x => x.id),
+      part = S.filter((id, i) => S.slice(i + 1, i + 5).includes(id)).length / S.length;
+    assert.ok(part > 0.5 * (1 - (1 - 1 / n) ** 4), `${niveau} ${part}`);
+  }
+  // la découverte non plus : ni le début, ni l'ordre des notes neuves
+  for (const niveau of [1, 3, 5]) {
+    const parties = Array.from({ length: 20 }, () => decouvre('sol', niveau).vues.map(x => x.n.id));
+    assert.ok(new Set(parties.map(L => `${L.slice(0, 8)}`)).size >= 18, `début, niveau ${niveau}`);
+    assert.ok(new Set(parties.map(L => L[0])).size >= 3, `première note, niveau ${niveau}`);
+  }
+});
+
 test('tirage : une note mal sue revient plus souvent, même apprise à un autre niveau', () => {
   const p = new Progres('essai');
   for (const { id } of programme('sol', 9).ordre)
     for (let i = 0; i < 10; i++) p.repond(id, id != 'sol.B4', 1000);
   for (const niveau of [3, 5, 9]) {
     const t = new Tirage(p, programme('sol', niveau), alea),
-      part = suite(t, 4000).filter(n => n.id == 'sol.B4').length / 4000;
-    assert.ok(part > 1.5 / t.ordre.length, `${niveau} ${part * t.ordre.length}`);
+      part = suite(t, 12000).filter(n => n.id == 'sol.B4').length / 12000;
+    // un peu, pas plus : sinon les notes ratées chassent les autres
+    const fois = part * t.ordre.length;
+    assert.ok(fois > 1.15 && fois < 1.8, `${niveau} ${fois}`);
   }
 });
 
@@ -580,7 +596,7 @@ essai(
   'découverte : note neuve en bleu, pas comptée ; aucun défilement ni chrono tant qu’une note manque',
   { cle: 'sol', niveau: 3 },
   async a => {
-    assert.match(await consigne(a), /^Nouvelle note\u00a0: sol\. Joue la touche bleue/);
+    assert.match(await consigne(a), /^Nouvelle note\u00a0: (do|ré|mi|fa|sol|la|si)\. Joue la touche bleue/);
     assert.equal((await chiffres(a))[0], '5 sur 11');
     await espacees(a, 'découverte');
     const k = await lis(a);

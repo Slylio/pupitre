@@ -8,6 +8,7 @@ const GAMME = [60, 62, 64, 65, 67, 69, 71, 72],
   DOUZE = [60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72],
   DOUBLE = 0.6, // s : deux fausses notes plus proches peuvent venir de la même frappe
   FRAPPE = 0.35, // s : la même chose dans une dictée, où les notes s'enchaînent
+  MEMOIRE = 6, // dictées passées qui ne reviennent pas tout de suite
   SERIE_PALIER = 3; // dictées justes (ou fausses) de suite qui changent les intervalles
 
 /** `notes` : les réponses possibles. `longueur` : nombre de notes à rejouer. `noires` : touches noires aussi. */
@@ -72,7 +73,9 @@ export class Partie {
     this.joues = []; // ce que l'élève a répondu, note par note
     this.octave = null; // écart entre `suite` et ce qu'il faut faire entendre
     this.etat = 'fini'; // 'question', 'retrouve' (une note, après une erreur) ou 'fini'
-    this.passees = []; // les deux dernières questions
+    this.rang = 0; // questions posées
+    this.vues = {}; // rang de la dernière question sur chaque note
+    this.passees = []; // les dernières questions, la plus récente d'abord
   }
   /** Note attendue maintenant. */
   get id() {
@@ -108,18 +111,26 @@ export class Partie {
       const s = this.progres.donnees.questions[n];
       return s?.suite.includes(0) ? (s.confusions[id] ?? 0) / s.total : 0;
     });
-    return this.progres.poids(this.cle(id)) + Math.max(...prise);
+    return this.progres.poids(this.cle(id)) + 0.3 * Math.max(...prise);
   }
   pioche(L, poids) {
     const p = L.map(poids);
     let x = this.hasard() * p.reduce((a, b) => a + b, 0);
     return L.find((_, i) => (x -= p[i]) <= 0) ?? L.at(-1);
   }
+  /** Une note absente depuis longtemps prend de l'avance : toutes passent, sans ordre à deviner. */
+  retard(k) {
+    const depuis = this.rang - (this.vues[k] ?? -Infinity);
+    return Math.min(2.5, 0.6 + (0.6 * depuis) / this.notes.length);
+  }
   tireNote() {
     const [a, b] = this.passees;
     // une même note peut revenir une fois, sinon la précédente serait éliminée d'avance
     return [
-      this.pioche(a && `${a}` == `${b}` ? this.notes.filter(k => k != a[0]) : this.notes, k => this.poids(k)),
+      this.pioche(
+        a && `${a}` == `${b}` ? this.notes.filter(k => k != a[0]) : this.notes,
+        k => this.poids(k) * this.retard(k),
+      ),
     ];
   }
   tireSuite() {
@@ -129,7 +140,7 @@ export class Partie {
       rang = this.pioche([...Array(palier + 1).keys()], i => (i == palier ? 2 : 1)),
       poids = Object.fromEntries(this.notes.map(k => [k, this.poids(k)]));
     return this.pioche(
-      rangs[rang].filter(L => `${L}` != `${this.passees[0]}`),
+      rangs[rang].filter(L => !this.passees.some(p => `${p}` == `${L}`)),
       L =>
         (L.reduce((s, k) => s + poids[k], 0) / L.length) *
         // les notes répétées sont l'exception
@@ -143,7 +154,9 @@ export class Partie {
       : [0];
     this.suite = this.dictee ? this.tireSuite() : this.tireNote();
     this.octave = octaves[Math.floor(this.hasard() * octaves.length)];
-    this.passees = [this.suite, this.passees[0]];
+    this.rang++;
+    for (const k of this.suite) this.vues[k] = this.rang;
+    this.passees = [this.suite, ...this.passees].slice(0, MEMOIRE);
     this.etat = 'question';
     this.doute = null; // instant où une première erreur a été mise en doute
     this.derniere = -9;

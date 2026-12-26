@@ -58,17 +58,18 @@ test('réponse : juste, fausse comptée une fois, confusion notée, à retrouver
   assert.deepEqual(p.bloc.recentes, [1, 0]);
 });
 
-test('tirage : la note ratée et celle qu’on prend pour elle reviennent plus souvent', () => {
+test('tirage : la note ratée et celle qu’on prend pour elle reviennent un peu plus, sans chasser les autres', () => {
   vide();
   const p = new Partie({}, hasard(2));
   for (const id of GAMME) for (let i = 0; i < 8; i++) p.progres.repond(id, id != 64, 0, 65);
   const fois = {};
-  for (let i = 0; i < 2000; i++) {
+  for (let i = 0; i < 12000; i++) {
     p.suivante();
     fois[p.id] = (fois[p.id] ?? 0) + 1;
   }
-  assert.ok(fois[64] > 2 * fois[67] && fois[65] > 1.5 * fois[67], JSON.stringify(fois));
-  assert.ok(Math.min(...Object.values(fois)) > 60, JSON.stringify(fois));
+  const autres = GAMME.filter(k => k != 64 && k != 65).reduce((s, k) => s + fois[k], 0) / (GAMME.length - 2);
+  for (const k of [64, 65])
+    assert.ok(fois[k] > 1.08 * autres && fois[k] < 1.8 * autres, JSON.stringify(fois));
 });
 
 test('mémoire : par repère, partagée entre niveaux ; records par niveau ; anciennes données ignorées', () => {
@@ -971,3 +972,15 @@ if (process.env.CAPTURES)
         },
       },
     );
+
+test('dictées : aucune des six dernières ne revient', () => {
+  for (const niveau of [5, 6, 7, 8]) {
+    const p = new Partie({ niveau }),
+      vues = [];
+    for (let i = 0; i < 400; i++) {
+      p.suivante();
+      assert.ok(!vues.slice(-6).includes(`${p.suite}`), `${niveau} : ${p.suite}`);
+      vues.push(`${p.suite}`);
+    }
+  }
+});

@@ -198,12 +198,19 @@ export class Tirage {
     this.prevues = [];
     this.dernieres = [];
     this.rang = 0;
+    this.parCle = {}; // la dernière note de chaque clé
     this.vues = {}; // rang du dernier passage de chaque note
   }
-  /** Une note mal sue pèse plus ; une note passée récemment pèse moins, pour parcourir toute l'étendue. */
+  /**
+   * Une note mal sue pèse plus. Celle qui vient de passer se répète rarement, les autres retrouvent vite leurs
+   * chances : les écarter plus longtemps ferait tourner les notes en rond, et l'élève devinerait la suite.
+   */
   poids({ id }) {
     const depuis = this.rang - (this.vues[id] ?? -Infinity); // 0 : la note qui vient de passer
-    return this.progres.poids(id) * Math.min(1, depuis / (this.jeu.length / 2)) ** 2;
+    return (
+      this.progres.poids(id) *
+      (depuis ? Math.min(1, 0.4 + (1.8 * depuis) / this.jeu.length) : this.simple ? 0 : 0.12)
+    );
   }
   note(L = this.jeu) {
     let x = this.hasard() * L.reduce((a, n) => a + this.poids(n), 0);
@@ -217,7 +224,7 @@ export class Tirage {
     return [
       this.note(
         this.jeu.filter(n => {
-          const avant = this.dernieres.findLast(x => x.cle == n.cle);
+          const avant = this.dernieres.findLast(x => x.cle == n.cle) ?? this.parCle[n.cle];
           return !avant || Math.abs(avant.degre - n.degre) >= QUINTE;
         }),
       ),
@@ -233,13 +240,15 @@ export class Tirage {
     const n = this.prevues.shift(),
       becarre = veutBecarre(n, this.dernieres);
     this.vues[n.id] = ++this.rang;
+    this.parCle[n.cle] = n;
     this.dernieres = [...this.dernieres, n].slice(-MEMOIRE);
     return { ...n, becarre };
   }
 }
 
 // ---------- Découverte ----------
-const DEPART = 5; // notes en jeu au début
+const DEPART = 5, // notes en jeu au début
+  DESORDRE = 7; // places dont une note peut reculer dans l'ordre d'entrée
 /**
  * Premier temps d'un niveau : ses notes entrent une à une. Une note `neuve` est montrée, puis redemandée peu
  * après ; `fixe` : une place qu'on ne reprend pas. Les notes déjà lues juste, à n'importe quel niveau, sont en
@@ -248,18 +257,54 @@ const DEPART = 5; // notes en jeu au début
 export class Decouverte {
   constructor(tirage, entree) {
     this.tirage = tirage;
-    const sues = entree.filter(n => this.sue(n));
-    this.attente = entree.filter(n => !this.sue(n));
+    const { hasard } = tirage,
+      sues = entree.filter(n => this.sue(n));
+    // à peu près dans l'ordre d'entrée, mais jamais deux fois le même ; les altérations restent en dernier
+    this.attente = entree
+      .map((n, i) => ({ n, rang: i + DESORDRE * hasard() + (n.alt ? entree.length + DESORDRE : 0) }))
+      .sort((a, b) => a.rang - b.rang)
+      .map(x => x.n)
+      .filter(n => !this.sue(n));
     const debut = this.attente.splice(0, Math.max(0, DEPART - sues.length));
     tirage.simple = true;
     tirage.jeu = [...sues, ...debut];
-    // 1, 2, 1, 3, 2, 4, 3… : chacune est montrée, puis redemandée après une autre
-    const suite = debut.flatMap((n, i) => [{ ...n, neuve: true }, i ? debut[i - 1] : tirage.note(sues)]);
-    tirage.prevues = [...suite, debut.at(-1)].filter(Boolean).map(n => ({ ...n, fixe: true }));
+    tirage.prevues = this.ouverture(debut, sues).map(n => ({ ...n, fixe: true }));
     this.justes = 0; // depuis la dernière note neuve
+  }
+  /** Les premières notes : chacune est montrée, puis redemandée une fois, à un moment qui change. */
+  ouverture(neuves, sues) {
+    const { hasard } = this.tirage,
+      suite = [],
+      aRevoir = [];
+    const revoit = () => {
+      // jamais la note qui vient de passer
+      const L = aRevoir.filter(n => n.id != suite.at(-1)?.id);
+      if (!L.length) return false;
+      // au hasard parmi les deux plus anciennes, sauf si l'une attend depuis trop longtemps
+      const attend = suite.length - suite.findLastIndex(x => x.id == L[0].id),
+        n = L[attend > 4 ? 0 : Math.floor(hasard() * Math.min(2, L.length))];
+      aRevoir.splice(aRevoir.indexOf(n), 1);
+      suite.push(n);
+      return true;
+    };
+    for (const n of neuves) {
+      suite.push({ ...n, neuve: true });
+      if (aRevoir.length > 1 || hasard() < 0.6) revoit();
+      aRevoir.push(n);
+      if (sues.length && suite.length == 1) suite.push(this.tirage.note(sues));
+    }
+    while (revoit());
+    // il ne reste que la dernière montrée : une autre note s'intercale
+    const autres = [...sues, ...neuves].filter(n => n.id != suite.at(-1)?.id);
+    if (aRevoir.length && autres.length) suite.push(autres[Math.floor(hasard() * autres.length)], aRevoir[0]);
+    return suite;
   }
   sue({ id }) {
     return !!this.tirage.progres.donnees.questions[id]?.suite.includes(1);
+  }
+  /** Cette note a-t-elle déjà été montrée, ou n'est-elle plus à montrer ? */
+  vue(n, file, debut) {
+    return !file.some((f, i) => i >= debut && f.n.neuve && f.n.id == n.id);
   }
   /** Toutes les notes ont été montrées, puis lues juste au moins une fois. */
   get finie() {
@@ -281,18 +326,30 @@ export class Decouverte {
       place = (x, i) => {
         while (file[i] && (file[i].n.fixe || [i - 1, i + 1].some(j => file[j]?.n.id == x.id))) i++;
         if (file[i]) met(i, { ...x, fixe: true });
-        else tirage.prevues.push({ ...x, fixe: true });
+        else {
+          const avant = tirage.prevues.at(-1) ?? file.at(-1).n;
+          if (avant.id == x.id) tirage.prevues.push({ ...tirage.note(), fixe: true });
+          tirage.prevues.push({ ...x, fixe: true });
+        }
         tirage.vues[x.id] = tirage.rang;
         return i;
       };
     if (!juste) {
-      this.justes = -1;
-      // jamais de note neuve juste après une erreur
-      const autre = file.findIndex((f, i) => i > debut && !f.n.neuve);
-      if (file[debut]?.n.neuve && autre > 0) {
-        const { n: neuve } = file[debut];
-        met(debut, file[autre].n);
-        met(autre, neuve);
+      this.justes = 0; // la prochaine note neuve attend une réponse juste, sans plus
+      // jamais de note neuve juste après une erreur : elle échange sa place avec la première qui s'y prête
+      if (file[debut]?.n.neuve) {
+        const { n: neuve } = file[debut],
+          autre = file.findIndex((f, i) => i > debut && !f.n.neuve && f.n.id != neuve.id);
+        if (autre > 0) {
+          met(debut, file[autre].n);
+          met(autre, neuve);
+          // elle ne doit pas être redemandée aussitôt, ni avant d'avoir été montrée
+          for (let i = debut + 1; i <= autre + 1; i++)
+            if (i != autre && file[i]?.n.id == neuve.id && !file[i].n.neuve) {
+              met(i, tirage.note(tirage.jeu.filter(x => x.id != neuve.id && this.vue(x, file, debut))));
+              place({ ...neuve, neuve: false }, autre + 2);
+            }
+        }
       }
       place(n, debut + 1);
     } else if (n.neuve) this.justes = 0;
