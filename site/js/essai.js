@@ -228,6 +228,7 @@ export async function montreEssai(sensibilite) {
     try {
       const f = await p.fichier(tout.brutes);
       enregistre.textContent = 'Envoyer l’enregistrement';
+      enregistre.classList.add('partage');
       enregistre.onclick = () => partage(f); // un nouveau geste : iOS l'exige pour partager
     } catch {
       toast("L'enregistrement a échoué.");

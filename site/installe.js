@@ -49,7 +49,7 @@
     try {
       const f = await API.sauve(),
         b = el('button', {
-          className: 'b p',
+          className: 'b p partage',
           textContent: 'Enregistrer le fichier',
           onclick: async () => {
             try {

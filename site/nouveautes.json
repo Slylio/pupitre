@@ -1,10 +1,4 @@
 {
-  "id": "12",
-  "points": [
-    "Lecture de notes : 10 niveaux, de cinq notes à tout mélangé. Tu découvres d'abord les notes une à une, puis elles défilent.",
-    "La vitesse monte très doucement et s'arrête au maximum que tu choisis.",
-    "Oreille : 8 niveaux avec toutes leurs notes dès le début, puis des dictées de deux à cinq notes.",
-    "Oreille : le repère est do, la ou aucun.",
-    "Corrigé : des notes se superposaient après un changement de clé ou de niveau."
-  ]
+  "id": "13",
+  "points": ["Pupitre passe en plein écran dès que tu touches l'écran, et y reste partout."]
 }

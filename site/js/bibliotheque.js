@@ -392,7 +392,7 @@ async function montreErreur(m) {
   const boutons = f
     ? [
         creer('button', {
-          className: 'b p',
+          className: 'b p partage',
           textContent: 'Enregistrer le diagnostic',
           onclick: () => partage(f),
         }),

@@ -47,7 +47,7 @@ import {
 import { acquiert, montreBilan, note, progres } from './resultats.js';
 import { api } from './api.js';
 import { montreBoucle } from './boucle.js';
-import { ouvreEcran, pleinEcran } from './ecran.js';
+import { conseilleInstallation } from './ecran.js';
 import { ouverte } from './dialogue.js';
 
 const AVANCE = 0.3, // s : ce que l'on programme à l'avance
@@ -876,7 +876,7 @@ let ouverture = 0,
   chargement = Promise.resolve();
 
 export async function ouvrir(m) {
-  ouvreEcran(); // avant toute attente : le navigateur exige le geste de l'utilisateur
+  conseilleInstallation();
   const o = ++ouverture;
   interrompt();
   enPause = false;
@@ -942,7 +942,6 @@ export function fermer() {
   else memorise();
   allume([]);
   $('jeu').hidden = true;
-  pleinEcran(false);
   $('bib').hidden = false;
   etat.morceau = null;
   endormi = '';

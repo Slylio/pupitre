@@ -1426,3 +1426,10 @@ input[type='range'] {
     display: none;
   }
 }
+
+/* en plein écran, iPadOS pose sa croix de sortie en haut à gauche, par-dessus la page */
+@media (pointer: coarse) {
+  :fullscreen :is(#bib, #jeu, #learn) > header {
+    padding-left: 72px;
+  }
+}

@@ -11,25 +11,35 @@ const racine = document.documentElement,
   telephone = () => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
 
 const estPlein = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-/** Sans barre d'adresse à retirer (appli installée) ou sans moyen de le faire, le bouton ne sert à rien. */
-export const possible = () => !!entre && !installee;
+/** Le bouton ne sert qu'à la souris : au doigt, le plein écran est permanent. */
+const possible = () => !!entre && !installee && !tactile.matches;
 
-export async function pleinEcran(oui = !estPlein()) {
+async function pleinEcran(oui = !estPlein()) {
   try {
     if (oui && !estPlein()) await entre?.call(racine, { navigationUI: 'hide' });
     else if (!oui && estPlein()) await sort?.call(document);
   } catch {} // refusé sans geste de l'utilisateur : on reste comme on est
 }
 
-/** À l'ouverture d'un morceau, dans le geste même qui l'ouvre. */
-export function ouvreEcran() {
-  if (installee || !telephone()) return;
-  if (entre) {
-    pleinEcran(true);
-    return;
-  }
-  // iPhone sans plein écran : seule l'appli installée retire la barre de Safari
-  if (memoire.lire('conseil-ecran', false)) return;
+const tactile = matchMedia('(pointer: coarse)');
+// Ces gestes ont besoin d'être seuls : choisir un fichier, écrire, suivre un lien, partager une sauvegarde.
+const RESERVES = 'input, select, textarea, label, a, #sauve, .partage';
+
+/**
+ * Au doigt, toute l'appli est en plein écran, même installée. Le navigateur ne l'accorde que dans un geste :
+ * le premier toucher l'ouvre, et le suivant le remet si un balayage l'a fermé.
+ */
+document.addEventListener(
+  'click',
+  e => {
+    if (tactile.matches && entre && !estPlein() && !e.target.closest?.(RESERVES)) pleinEcran(true);
+  },
+  true, // avant que l'appli ne réponde au geste
+);
+
+/** iPhone sans plein écran : seule l'appli installée retire la barre de Safari. Dit une fois. */
+export function conseilleInstallation() {
+  if (installee || entre || !telephone() || memoire.lire('conseil-ecran', false)) return;
   memoire.ecrire('conseil-ecran', true);
   boite(
     'Plus de place pour jouer',
