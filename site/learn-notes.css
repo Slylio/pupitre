@@ -10,23 +10,40 @@
   padding: 4px 12px;
 }
 .chiffres {
-  gap: 32px;
+  flex-wrap: nowrap;
+  gap: 40px;
   padding-top: 10px;
 }
-.chiffres span {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
+.chiffres > span {
+  flex: 0 1 200px;
+  text-align: center;
+}
+.chiffres :is(b, small) {
+  display: block;
 }
 .chiffres b {
+  white-space: nowrap;
   font-size: 1.5rem;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  min-width: 1.4em;
-  text-align: right;
 }
 .chiffres small {
   font-size: 0.9375rem;
   color: var(--mut);
+}
+.chiffres small span + span::before {
+  content: ' · ';
+}
+/* pendant la découverte, le bouton prend la place de l'endurance */
+.chiffres:not(.decouvre) .toutes,
+.decouvre > span:nth-child(3) {
+  display: none;
+}
+.toutes {
+  flex: 0 1 200px;
+}
+.reglettes .court {
+  display: none;
 }
 .consigne {
   flex: none;
@@ -133,18 +150,21 @@
   display: flex;
   flex-direction: column;
 }
-.claviers.double {
+.claviers[data-rangees='2'] {
   height: clamp(220px, 40%, 330px);
+}
+.claviers[data-rangees='3'] {
+  height: 44%;
 }
 .claviers .touches {
   flex: 1;
   height: auto;
 }
-.claviers.double .touches + .touches {
+.claviers .touches + .touches {
   margin-top: 34px;
 }
-.claviers.double .touches::before {
-  content: attr(data-cle);
+.claviers [data-rangee]::before {
+  content: attr(data-rangee);
   position: absolute;
   bottom: calc(100% + 6px);
   left: 12px;
@@ -171,28 +191,14 @@
   border-radius: 50%;
   background: var(--ac);
 }
-
-.choix-niveau {
-  display: block;
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 12px 16px;
-  border-radius: 16px;
-  background: var(--soft);
-  text-align: left;
+dialog:has(.ligne-bilan) {
+  width: min(760px, 94vw);
 }
-.choix-niveau[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 2px var(--ac);
-}
-.choix-niveau b,
-.choix-niveau span {
-  display: block;
-}
-.choix-niveau span {
-  color: var(--mut);
+dialog:has(.ligne-bilan) p + p:not(.revoir) {
+  margin-top: 6px;
 }
 .revoir {
-  margin: 6px 0 12px;
+  margin: 18px 0 8px;
   font-weight: 600;
 }
 .ligne-bilan {
@@ -203,11 +209,11 @@
 }
 .mesures {
   display: flex;
-  /* même découpage que le dessin : 4,4 interlignes pour la clé et pour chaque note */
-  padding-left: calc(100% / 7);
+  /* même découpage que le dessin : 4,4 interlignes pour la clé et pour chacune des --n notes */
+  padding-left: calc(100% / (var(--n) + 1));
 }
 .mesures > span {
-  flex: 0 0 calc(100% / 6);
+  flex: 0 0 calc(100% / var(--n));
   /* la note est à 0,6 de sa case */
   transform: translateX(10%);
   display: flex;
@@ -226,21 +232,46 @@
   .reglettes {
     gap: 8px;
   }
-  .exo-notes .seg button {
-    padding: 0 11px;
+  .chiffres small span {
+    display: block;
+  }
+  .chiffres small span + span::before {
+    content: none;
   }
   .chiffres {
-    gap: 16px;
+    gap: 10px;
     padding-top: 6px;
   }
+  .toutes {
+    flex: none;
+    padding: 0 12px;
+    font-size: 0.9375rem;
+  }
+  .decouvre b {
+    font-size: 1.25rem;
+  }
   .chiffres small {
-    font-size: 0.8125rem;
+    font-size: 0.75rem;
   }
   .consigne {
     font-size: 1rem;
   }
   .mesures {
     font-size: 0.8125rem;
+  }
+}
+@media (max-width: 599px), (max-height: 500px) {
+  .reglettes .long {
+    display: none;
+  }
+  .reglettes .court {
+    display: inline;
+  }
+  .exo-notes .reglettes .b {
+    padding: 0 14px;
+  }
+  .exo-notes .seg button {
+    padding: 0 11px;
   }
 }
 /* téléphone couché */
@@ -250,11 +281,37 @@
     visibility: hidden;
   }
   .reglettes {
-    align-self: center;
-    margin-top: -56px;
+    /* entre le retour et les deux boutons de droite */
+    margin: -56px 104px 0 52px;
+    padding-inline: 0;
+    gap: 6px;
   }
-  .chiffres {
+  .chiffres:not(.decouvre),
+  .decouvre > span:nth-child(2),
+  .decouvre small span + span {
     display: none;
+  }
+  /* de part et d'autre de la consigne */
+  .decouvre {
+    height: 0;
+    padding: 0 12px;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .decouvre > span {
+    flex: none;
+  }
+  .decouvre b {
+    display: inline;
+    font-size: 1rem;
+  }
+  .decouvre .toutes {
+    flex: none;
+    min-height: 44px;
+    z-index: 1;
+  }
+  .decouvre + .consigne {
+    padding: 0 160px;
   }
   .consigne {
     min-height: 1.5em;
@@ -266,4 +323,8 @@
   .claviers .touches {
     margin-top: 26px;
   }
+}
+dialog .seg[aria-label='Vitesse max'] {
+  flex-wrap: wrap;
+  margin: 14px 0;
 }

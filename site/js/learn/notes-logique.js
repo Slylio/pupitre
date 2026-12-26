@@ -4,7 +4,8 @@
 const LETTRES = 'CDEFGAB',
   DEMI_TONS = [0, 2, 4, 5, 7, 9, 11],
   NOMS = ['do', 'ré', 'mi', 'fa', 'sol', 'la', 'si'],
-  LIGNE_BASSE = { sol: 30, fa: 18 }; // degré de la première ligne : mi4 (E4) et sol2 (G2)
+  LIGNE_BASSE = { sol: 30, fa: 18 }, // degré de la première ligne : mi4 (E4) et sol2 (G2)
+  REPERE = { sol: 32, fa: 24 }; // degré de la ligne que la clé désigne : sol4 (G4) et fa3 (F3)
 
 /** `degre` : rang de la note sans son altération, une unité par ligne ou interligne ; do central = 28. */
 export function lisNote(cle, texte) {
@@ -34,156 +35,358 @@ export const nomLu = (n, anglais = false) =>
   (anglais ? LETTRES : NOMS)[n.degre % 7] + (['♭', '', '♯'][n.alt + 1] ?? '');
 
 // ---------- Niveaux ----------
-// Les notes dans l'ordre où elles entrent en jeu.
+// `sol` et `fa` : la note la plus basse et la plus haute.
+// `tirages` : ce qui est tiré à chaque fois, au hasard dans la liste ('note', 'saut' ou 'motif').
 export const NIVEAUX = [
   {
-    titre: 'Do central',
-    detail: 'Le do central et ses voisines.',
-    sol: 'C4 D4 E4 F4 G4 B3',
-    fa: 'C4 B3 A3 G3 F3 D4',
+    titre: 'Cinq notes',
+    detail: 'Do, ré, mi, fa, sol\u00a0: une position de la main.',
+    sol: 'C4 G4',
+    fa: 'C3 G3',
   },
-  {
-    titre: 'Notes repères',
-    detail: 'Sol sur la 2e ligne, fa sur la 4e, et les do.',
-    sol: 'G4 C4 C5 C6',
-    fa: 'F3 C4 C3 C2',
-  },
+  { titre: 'Une octave', detail: 'D’un do au do suivant.', sol: 'C4 C5', fa: 'C3 C4' },
   {
     titre: 'Toute la portée',
-    detail: 'Les cinq lignes et leurs interlignes.',
-    sol: 'G4 A4 F4 E4 B4 C5 D5 E5 F5',
-    fa: 'F3 E3 G3 A3 D3 C3 B2 A2 G2',
+    detail: 'Les cinq lignes, leurs interlignes et les deux notes qui les touchent.',
+    sol: 'D4 G5',
+    fa: 'F2 B3',
   },
   {
-    titre: 'Petits motifs',
-    detail: 'Trois à cinq notes qui se suivent, ou de tierce en tierce.',
-    motifs: true,
-    sol: 'C4 D4 E4 F4 G4 A4 B4 C5 D5 E5 F5',
-    fa: 'C3 D3 E3 F3 G3 A3 B3 C4 B2 A2 G2',
+    titre: 'Une ligne supplémentaire',
+    detail: 'La portée, et une ligne ajoutée en haut et en bas.',
+    sol: 'C4 A5',
+    fa: 'E2 C4',
   },
   {
-    titre: 'Au-delà de la portée',
-    detail: 'Lignes supplémentaires, dièses et bémols.',
-    sol: 'A5 B3 F#4 F4 Bb4 B4 G5 A3 C#5 C5 Eb5 G#4 Ab4 B5 C6',
-    fa: 'D4 E2 F#3 F3 Bb3 B3 F2 D2 C#3 C3 Eb3 G#3 Ab3 E4 C2',
+    titre: 'Deux lignes supplémentaires',
+    detail: 'Deux lignes ajoutées en haut et en bas.',
+    sol: 'A3 C6',
+    fa: 'C2 E4',
+  },
+  {
+    titre: 'Grands sauts',
+    detail: 'Les mêmes notes, toujours à une quinte au moins de la précédente\u00a0: aucune ne se devine.',
+    sol: 'A3 C6',
+    fa: 'C2 E4',
+    tirages: ['saut'],
+  },
+  {
+    titre: 'Dièses et bémols',
+    detail: 'Fa♯, do♯, sol♯, si♭, mi♭ et la♭, avec une ligne supplémentaire.',
+    sol: 'C4 A5',
+    fa: 'E2 C4',
+    alterations: true,
+  },
+  {
+    titre: 'Motifs',
+    detail:
+      'Groupes de 3 à 6 notes, comme dans une partition\u00a0: gammes, tierces, arpèges, notes répétées.',
+    sol: 'A3 C6',
+    fa: 'C2 E4',
+    tirages: ['motif'],
+  },
+  {
+    titre: 'Jusqu’à quatre lignes',
+    detail: 'Jusqu’à quatre lignes supplémentaires en clé de sol, trois en clé de fa.',
+    sol: 'F3 G6',
+    fa: 'A1 G4',
+  },
+  {
+    titre: 'Tout mélangé',
+    detail: 'Toute l’étendue, avec les altérations, les sauts et les motifs.',
+    sol: 'F3 G6',
+    fa: 'A1 G4',
+    alterations: true,
+    tirages: ['note', 'note', 'saut', 'saut', 'motif'],
   },
 ];
-const ETROIT = { sol: [59, 81], fa: [40, 62] }; // sur téléphone, un clavier plus large serait minuscule
+// Les altérations des tonalités qui en ont trois au plus.
+const DIESES = 'FCG',
+  BEMOLS = 'BEA',
+  ARMURES = [0, 1, 2, 3].flatMap(i => [DIESES.slice(0, i), BEMOLS.slice(0, i).toLowerCase()]).slice(1);
 
-/** `{ordre, depart, motifs}` pour une clé ('sol', 'fa' ou 'deux') et un niveau de 1 à 5. */
-export function programme(cle, niveau, etroit = false) {
-  const N = NIVEAUX[niveau - 1],
-    lis = c =>
-      N[c]
-        .split(' ')
-        .map(t => lisNote(c, t))
-        .filter(({ k }) => !etroit || (k >= ETROIT[c][0] && k <= ETROIT[c][1])),
-    motifs = !!N.motifs;
-  if (cle != 'deux') return { ordre: lis(cle), depart: motifs ? 4 : 3, motifs };
-  const fa = lis('fa'),
-    ordre = lis('sol').flatMap((n, i) => (fa[i] ? [n, fa[i]] : [n]));
-  return { ordre, depart: motifs ? 6 : 4, motifs }; // un motif demande trois notes par portée
+/**
+ * Un niveau, de 1 à 10. `ordre` : ses notes, de la plus grave à la plus aiguë de chaque clé. `entree` : l'ordre
+ * de leur découverte, en s'éloignant de la ligne que la clé désigne, les altérations en dernier.
+ */
+export function programme(cle, niveau) {
+  const { tirages = ['note'], alterations, ...N } = NIVEAUX[niveau - 1];
+  const notes = c => {
+    const [bas, haut] = N[c].split(' ').map(t => lisNote(c, t).degre),
+      L = [];
+    for (let d = bas; d <= haut; d++) {
+      const lettre = LETTRES[d % 7],
+        octave = Math.floor(d / 7);
+      if (alterations && BEMOLS.includes(lettre)) L.push(`${lettre}b${octave}`);
+      L.push(lettre + octave);
+      if (alterations && DIESES.includes(lettre)) L.push(`${lettre}#${octave}`);
+    }
+    return L.map(t => lisNote(c, t));
+  };
+  const parCle = (cle == 'deux' ? ['sol', 'fa'] : [cle]).map(notes),
+    loin = n => Math.abs(n.degre - REPERE[n.cle]) + (n.alt ? 100 : 0),
+    entrees = parCle.map(L => [...L].sort((a, b) => loin(a) - loin(b))),
+    plusLongue = Math.max(...entrees.map(L => L.length));
+  return {
+    ordre: parCle.flat(),
+    entree: Array.from({ length: plusLongue }, (_, i) => entrees.map(L => L[i]))
+      .flat()
+      .filter(Boolean),
+    tirages,
+  };
 }
 
 // ---------- Tirage ----------
-/** Un motif autour de `n` : notes de `jeu` sur la même portée, en montant ou en descendant. */
-export function motif(n, jeu, hasard = Math.random) {
-  const L = jeu.filter(x => x.cle == n.cle).sort((a, b) => a.degre - b.degre),
-    longueur = 3 + Math.floor(hasard() * 3),
-    r = [n];
-  let pas = hasard() < 0.65 ? 1 : 2,
-    sens = hasard() < 0.5 ? 1 : -1,
-    i = L.findIndex(x => x.id == n.id);
-  if (!L[i + pas] && !L[i - pas]) pas = 1;
-  while (r.length < longueur && L.length > 1) {
-    if (!L[i + sens * pas]) sens = -sens;
-    r.push(L[(i += sens * pas)]);
-  }
-  return r;
+/** Formes des motifs, en degrés depuis la première note ; chacune existe aussi renversée. */
+export const MOTIFS = {
+  gamme: [
+    [0, 1, 2],
+    [0, 1, 2, 3],
+    [0, 1, 2, 3, 4],
+    [0, 1, 2, 3, 4, 5],
+  ],
+  tierces: [
+    [0, 2, 1, 3],
+    [0, 2, 1, 3, 2, 4],
+  ],
+  arpege: [
+    [0, 2, 4],
+    [0, 2, 4, 7],
+    [0, 4, 2, 4],
+    [0, 2, 4, 7, 4, 2],
+  ],
+  repetees: [
+    [0, 0, 0],
+    [0, 0, 1, 1],
+    [0, 0, 0, 2],
+    [0, 0, 4, 4, 5, 5],
+  ],
+};
+/** Un motif qui passe par `n`, dans une tonalité où `n` existe, avec les notes de `ordre`. */
+export function motif(n, ordre, hasard = Math.random) {
+  const parmi = L => L[Math.floor(hasard() * L.length)],
+    portee = ordre.filter(x => x.cle == n.cle),
+    forme = parmi(parmi(Object.values(MOTIFS))),
+    altere = (armure, degre) => {
+      const lettre = LETTRES[degre % 7];
+      return armure.includes(lettre) ? 1 : armure.includes(lettre.toLowerCase()) ? -1 : 0;
+    },
+    armure = portee.some(x => x.alt) ? parmi(ARMURES.filter(a => altere(a, n.degre) == n.alt)) : '',
+    // toutes les façons de faire passer cette forme par `n` sans sortir du niveau
+    places = [1, -1].flatMap(sens =>
+      forme.map(ancre =>
+        forme.map(d => {
+          const degre = n.degre + sens * (d - ancre);
+          return portee.find(x => x.degre == degre && x.alt == altere(armure, degre));
+        }),
+      ),
+    );
+  return parmi(places.filter(L => L.every(Boolean)));
 }
 
-/** La suite sans fin des notes. */
+/** Sans barre de mesure, une altération récente vaudrait encore : le bécarre lève le doute. */
+const MEMOIRE = 12, // notes
+  veutBecarre = (n, avant) => !n.alt && !!avant.findLast(x => x.cle == n.cle && x.degre == n.degre)?.alt;
+
+const QUINTE = 4; // degrés
+/** La suite sans fin des notes. `jeu` : celles qu'on tire ; `simple` : une par une, sans saut ni motif. */
 export class Tirage {
-  constructor(progres, { ordre, depart, motifs }, hasard = Math.random) {
-    Object.assign(this, { progres, ordre, depart, motifs, hasard });
-    this.ids = ordre.map(n => n.id);
+  constructor(progres, { ordre, tirages }, hasard = Math.random) {
+    Object.assign(this, { progres, ordre, tirages, hasard });
+    this.jeu = ordre;
+    this.simple = false;
     this.prevues = [];
     this.dernieres = [];
+    this.rang = 0;
+    this.vues = {}; // rang du dernier passage de chaque note
   }
-  get enJeu() {
-    return this.progres.enJeu(this.ids, this.depart).map(id => this.ordre.find(n => n.id == id));
+  /** Une note mal sue pèse plus ; une note passée récemment pèse moins, pour parcourir toute l'étendue. */
+  poids({ id }) {
+    const depuis = this.rang - (this.vues[id] ?? -Infinity); // 0 : la note qui vient de passer
+    return this.progres.poids(id) * Math.min(1, depuis / (this.jeu.length / 2)) ** 2;
   }
-  /** Ouvre la note suivante si les autres sont sues ; elle sera la prochaine tirée. */
-  avance() {
-    const id = this.progres.avance(this.ids, this.depart);
-    if (id) this.prevues = [{ ...this.ordre.find(n => n.id == id), groupe: true }];
-    return id;
+  note(L = this.jeu) {
+    let x = this.hasard() * L.reduce((a, n) => a + this.poids(n), 0);
+    return L.find(n => (x -= this.poids(n)) < 0) ?? L.at(-1);
   }
+  tire() {
+    if (this.simple) return [this.note()];
+    const quoi = this.tirages[Math.floor(this.hasard() * this.tirages.length)];
+    if (quoi == 'motif') return motif(this.note(), this.ordre, this.hasard);
+    if (quoi == 'note') return [this.note()];
+    return [
+      this.note(
+        this.jeu.filter(n => {
+          const avant = this.dernieres.findLast(x => x.cle == n.cle);
+          return !avant || Math.abs(avant.degre - n.degre) >= QUINTE;
+        }),
+      ),
+    ];
+  }
+  /** `groupe` : première note d'un motif, ou note qui en suit un. */
   suivante() {
     if (!this.prevues.length) {
-      const jeu = this.enJeu,
-        id = this.progres.choisit(
-          jeu.map(n => n.id),
-          this.dernieres.at(-1)?.id,
-          this.hasard,
-        ),
-        n = jeu.find(x => x.id == id);
-      this.prevues = (this.motifs ? motif(n, jeu, this.hasard) : [n]).map((x, i) => ({ ...x, groupe: !i }));
+      const L = this.tire();
+      this.prevues = L.map((n, i) => ({ ...n, groupe: !i && (L.length > 1 || !!this.apresMotif) }));
+      this.apresMotif = L.length > 1;
     }
     const n = this.prevues.shift(),
-      voisine = this.dernieres.findLast(x => x.cle == n.cle && x.degre == n.degre);
-    this.dernieres = [...this.dernieres, n].slice(-6);
-    // sans barre de mesure, une altération récente vaudrait encore : le bécarre lève le doute
-    return { ...n, becarre: !n.alt && !!voisine?.alt };
+      becarre = veutBecarre(n, this.dernieres);
+    this.vues[n.id] = ++this.rang;
+    this.dernieres = [...this.dernieres, n].slice(-MEMOIRE);
+    return { ...n, becarre };
+  }
+}
+
+// ---------- Découverte ----------
+const DEPART = 5; // notes en jeu au début
+/**
+ * Premier temps d'un niveau : ses notes entrent une à une. Une note `neuve` est montrée, puis redemandée peu
+ * après ; `fixe` : une place qu'on ne reprend pas. Les notes déjà lues juste, à n'importe quel niveau, sont en
+ * jeu d'emblée.
+ */
+export class Decouverte {
+  constructor(tirage, entree) {
+    this.tirage = tirage;
+    const sues = entree.filter(n => this.sue(n));
+    this.attente = entree.filter(n => !this.sue(n));
+    const debut = this.attente.splice(0, Math.max(0, DEPART - sues.length));
+    tirage.simple = true;
+    tirage.jeu = [...sues, ...debut];
+    // 1, 2, 1, 3, 2, 4, 3… : chacune est montrée, puis redemandée après une autre
+    const suite = debut.flatMap((n, i) => [{ ...n, neuve: true }, i ? debut[i - 1] : tirage.note(sues)]);
+    tirage.prevues = [...suite, debut.at(-1)].filter(Boolean).map(n => ({ ...n, fixe: true }));
+    this.justes = 0; // depuis la dernière note neuve
+  }
+  sue({ id }) {
+    return !!this.tirage.progres.donnees.questions[id]?.suite.includes(1);
+  }
+  /** Toutes les notes ont été montrées, puis lues juste au moins une fois. */
+  get finie() {
+    return !this.attente.length && this.tirage.jeu.every(n => this.sue(n));
+  }
+  /**
+   * L'élève vient de finir la note `n`, juste ou non du premier coup. `file` : notes déjà à l'écran,
+   * `[{n, etat}, …]`. Y place la prochaine note neuve ou celle à redemander ; rend celles qui ont changé.
+   */
+  apres(n, juste, file) {
+    const { tirage } = this,
+      debut = file.findIndex(f => !f.etat),
+      changees = new Set(),
+      met = (i, x) => {
+        file[i].n = x;
+        changees.add(file[i]);
+      },
+      /** Met `x` à la première place libre à partir de `i`, à côté d'aucune note pareille. */
+      place = (x, i) => {
+        while (file[i] && (file[i].n.fixe || [i - 1, i + 1].some(j => file[j]?.n.id == x.id))) i++;
+        if (file[i]) met(i, { ...x, fixe: true });
+        else tirage.prevues.push({ ...x, fixe: true });
+        tirage.vues[x.id] = tirage.rang;
+        return i;
+      };
+    if (!juste) {
+      this.justes = -1;
+      // jamais de note neuve juste après une erreur
+      const autre = file.findIndex((f, i) => i > debut && !f.n.neuve);
+      if (file[debut]?.n.neuve && autre > 0) {
+        const { n: neuve } = file[debut];
+        met(debut, file[autre].n);
+        met(autre, neuve);
+      }
+      place(n, debut + 1);
+    } else if (n.neuve) this.justes = 0;
+    else if (++this.justes > 0 && this.attente.length && !file.some(f => !f.etat && f.n.neuve)) {
+      const neuve = this.attente.shift();
+      tirage.jeu.push(neuve);
+      place(neuve, place({ ...neuve, neuve: true }, debut + 1) + 2);
+    }
+    const notes = file.map(f => f.n);
+    notes.forEach((x, i) => {
+      const becarre = veutBecarre(x, notes.slice(Math.max(0, i - MEMOIRE), i));
+      if (i >= debut && becarre != x.becarre) met(i, { ...x, becarre });
+    });
+    if (changees.size) tirage.dernieres = file.map(f => f.n).slice(-MEMOIRE);
+    return [...changees];
   }
 }
 
 // ---------- Allure ----------
-export const LENTE = 10, // notes par minute
-  RAPIDE = 120;
-const SUITE = 8, // réponses jugées avant de défiler
+export const VITESSES = [20, 30, 40, 50, 60, 80], // notes par minute
+  VITESSE = 30,
+  REUSSITE = { notes: 40, justes: 38, vitesse: 30 }; // un niveau est réussi : 95 % de 40 notes de suite
+const DEBUT = 8, // réponses jugées avant de défiler
+  PART = 0.6, // le défilement part à cette part du rythme de l'élève
+  PALIER = 12, // réponses, dont une fausse au plus, pour une note par minute de plus
+  LENTE = 5, // notes par minute : plus lentement, autant attendre
   REFLEXION = 5000; // ms : au-delà, la note attend encore
+const fautes = L => L.filter(x => !x.juste).length;
 
-/** `v` : notes par minute du défilement, ou 0 quand la note attend. */
+/** L'allure du défilement : elle part lentement, monte doucement, et reste à `max` (0 : ne défile jamais). */
 export class Allure {
-  constructor() {
-    this.v = 0;
-    this.suite = [];
+  constructor(max = VITESSE) {
+    this.max = max;
+    this.v = 0; // notes par minute, ou 0 quand la note attend
+    this.tenue = 0; // s de défilement sans être débordé
+    this.oublie();
   }
-  get mediane() {
+  oublie() {
+    this.suite = []; // dernières réponses
+    this.palier = []; // réponses depuis le dernier changement de vitesse
+    this.epreuve = []; // réponses à une vitesse qui compte pour réussir le niveau
+  }
+  regle(max) {
+    this.max = max;
+    if (this.v <= max) return;
+    this.v = max;
+    if (!max) this.oublie();
+  }
+  /** Rythme de l'élève quand la note attend, en notes par minute. */
+  get rythme() {
     const t = this.suite.filter(x => x.juste && x.ms).map(x => x.ms);
-    return t.sort((a, b) => a - b)[t.length >> 1] ?? 0;
+    return t.length ? 60000 / t.sort((a, b) => a - b)[t.length >> 1] : 0;
   }
-  /** Vitesse montrée : celle du défilement, sinon celle des réponses. */
-  get montree() {
-    return Math.round(this.v || (this.mediane && Math.min(RAPIDE, 60000 / this.mediane)));
+  /** `dt` secondes ont passé. */
+  passe(dt) {
+    if (this.v) this.tenue += dt;
   }
-  /** `avance`, de 0 à 1 : l'élève répond bien avant que la note arrive. Rend 'defile', 'attend' ou ''. */
-  repond(juste, ms = 0, avance = 0) {
-    this.suite = [...this.suite, { juste, ms }].slice(-SUITE);
-    const rates = L => L.filter(x => !x.juste).length;
+  /** Rend 'defile' ou 'attend' au changement, 'reussi' quand le niveau l'est, sinon ''. */
+  repond(juste, ms = 0) {
+    const x = { juste, ms };
+    this.suite = [...this.suite, x].slice(-DEBUT);
     if (!this.v) {
-      const pret =
-        this.suite.length == SUITE && rates(this.suite) <= 1 && !rates(this.suite.slice(-4)) && this.mediane;
-      if (!pret || this.mediane > REFLEXION) return '';
-      this.v = Math.max(LENTE, Math.min(40, (0.8 * 60000) / this.mediane));
+      const { rythme, suite } = this,
+        pret = suite.length == DEBUT && fautes(suite) <= 1 && !fautes(suite.slice(-4));
+      if (!this.max || !pret || rythme < 60000 / REFLEXION) return '';
+      this.v = Math.min(this.max, Math.floor(PART * rythme));
+      this.tenue = 0;
       return 'defile';
     }
-    if (juste) this.v = Math.min(RAPIDE, this.v * (1.015 + 0.03 * avance));
-    else {
-      this.v *= 0.88;
-      if (this.v < LENTE || rates(this.suite.slice(-5)) >= 3) {
-        this.v = 0;
-        this.suite = [];
-        return 'attend';
+    this.epreuve = this.v < REUSSITE.vitesse ? [] : [...this.epreuve, x].slice(-REUSSITE.notes);
+    this.palier = [...this.palier, x].slice(-PALIER);
+    if (juste) {
+      if (this.palier.length == PALIER && fautes(this.palier) <= 1) {
+        this.v = Math.min(this.max, this.v + 1);
+        this.palier = [];
       }
+      if (this.epreuve.length < REUSSITE.notes || fautes(this.epreuve) > REUSSITE.notes - REUSSITE.justes)
+        return '';
+      this.epreuve = [];
+      return 'reussi';
     }
-    return '';
+    if (fautes(this.palier.slice(-5)) >= 2) {
+      this.v -= Math.max(1, Math.round(this.v / 10));
+      this.palier = [];
+    }
+    if (this.v >= LENTE && fautes(this.suite.slice(-5)) < 3) return '';
+    this.v = 0;
+    this.oublie();
+    return 'attend';
   }
 }
 
 // ---------- Clavier ----------
-export const TOUCHE = 26; // px : largeur d'une touche blanche en dessous de laquelle on vise mal
+export const TOUCHE = 24; // px : largeur d'une touche blanche en dessous de laquelle on vise mal
 const noire = k => [1, 3, 6, 8, 10].includes(k % 12);
 export function blanches(bas, haut) {
   let n = 0;
@@ -202,18 +405,37 @@ export function etendue(hauteurs, largeur) {
     else haut += noire(haut + 1) ? 2 : 1;
   return [bas, haut];
 }
-/** Un clavier, ou un par portée s'il serait trop serré : liste de [bas, haut], la clé de sol d'abord. */
-export function claviers(ordre, largeur) {
-  const un = etendue(
+/**
+ * Le clavier du niveau, en une rangée, ou coupé en plusieurs si ses touches étaient trop étroites : liste de
+ * [bas, haut], la plus aiguë d'abord. Toutes ont autant de touches blanches, larges d'au moins `mini` px.
+ */
+export function claviers(ordre, largeur, mini = TOUCHE) {
+  const [bas, haut] = etendue(
       ordre.map(n => n.k),
       largeur,
     ),
-    cles = ['sol', 'fa'].filter(c => ordre.some(n => n.cle == c));
-  if (cles.length < 2 || largeur / blanches(...un) >= TOUCHE) return [un];
-  return cles.map(c =>
-    etendue(
-      ordre.filter(n => n.cle == c).map(n => n.k),
-      largeur,
-    ),
-  );
+    total = blanches(bas, haut),
+    place = Math.floor(largeur / mini);
+  let L = [[bas, haut]];
+  for (let n = 2; L.some(([a, b]) => blanches(a, b) > place); n++) {
+    // on coupe avant un do ou un fa : aucune touche noire n'est à cheval
+    const debuts = [bas];
+    for (let i = 1; i < n; i++) {
+      let mieux = 0;
+      for (let k = debuts.at(-1) + 1; k < haut; k++)
+        if (k % 12 == 0 || k % 12 == 5) {
+          const ecart = x => Math.abs(blanches(bas, x - 1) - (total * i) / n);
+          if (!mieux || ecart(k) < ecart(mieux)) mieux = k;
+        }
+      debuts.push(mieux);
+    }
+    L = debuts.map((k, i) => [k, i < n - 1 ? debuts[i + 1] - 1 : haut]).reverse();
+  }
+  const nombre = Math.max(...L.map(x => blanches(...x)));
+  return L.map(([a, b], i) => {
+    while (blanches(a, b) < nombre)
+      if (i) a -= noire(a - 1) ? 2 : 1;
+      else b += noire(b + 1) ? 2 : 1;
+    return [a, b];
+  });
 }

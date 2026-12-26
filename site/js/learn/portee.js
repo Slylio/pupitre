@@ -94,7 +94,11 @@ const trait = (x, y, w, h) => element('rect', { x: r(x), y: r(y), width: r(w), h
 /** Haut et bas du dessin pour montrer ces notes, leur nom compris. */
 export function cadre(notes, deux) {
   const Y = notes.map(n => hautDe(n.cle, deux) + y(place(n)));
-  return [Math.min(-2, ...Y.map(v => v - 2.6)), Math.max(deux ? 10 + ECART : 6, ...Y.map(v => v + 2.6))];
+  return [
+    Math.min(-2, ...Y.map(v => v - 2.6)),
+    // le nom d'une note dièse est écrit plus bas
+    Math.max(deux ? 10 + ECART : 6, ...Y.map((v, i) => v + (notes[i].alt > 0 ? 3.2 : 2.6))),
+  ];
 }
 
 /** Les lignes et les clés, sur `largeur` interlignes. */

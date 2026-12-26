@@ -1,5 +1,6 @@
 // Les réglages montrés en haut des exercices.
 import { creer } from '../util.js';
+import { boite, ferme } from '../dialogue.js';
 import { facon } from './reponse.js';
 
 /** Choix parmi quelques valeurs : `[[valeur, texte], …]`. `change(valeur)` au toucher. */
@@ -31,3 +32,29 @@ export const choixFacon = change =>
       change(v);
     },
   );
+
+/**
+ * La liste des niveaux d'un exercice : `[{titre, detail}, …]`, numérotés à partir de 1. `acquis(numero)` : le
+ * niveau est réussi. `change(numero)` au choix.
+ */
+export function montreNiveaux(niveaux, actuel, change, acquis = () => false) {
+  boite(
+    'Niveau',
+    'Annuler',
+    ...niveaux.map(({ titre, detail }, i) =>
+      creer(
+        'button',
+        {
+          className: 'choix-niveau' + (acquis(i + 1) ? ' acquis' : ''),
+          'aria-pressed': String(i + 1 == actuel),
+          onclick() {
+            ferme();
+            change(i + 1);
+          },
+        },
+        creer('b', { textContent: `${i + 1}. ${titre}` }),
+        creer('span', { textContent: detail }),
+      ),
+    ),
+  );
+}

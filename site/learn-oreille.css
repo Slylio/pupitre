@@ -6,6 +6,16 @@
   gap: 8px 12px;
   padding: 6px 12px;
 }
+.or-resume.b {
+  display: none;
+}
+.or-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mut);
+  font-size: 0.9375rem;
+}
 .or-milieu {
   flex: 1;
   min-height: 0;
@@ -36,8 +46,9 @@
   justify-content: center;
   /* deux lignes au plus : les boutons ne bougent pas quand le texte change */
   min-height: 2.6em;
-  padding: 0 24px;
+  padding: 4px 24px;
   border-radius: 26px;
+  text-wrap: balance;
   font-size: clamp(1.25rem, 4.4vmin, 2.125rem);
   font-weight: 700;
   line-height: 1.2;
@@ -56,12 +67,73 @@
   color: var(--mut);
   max-width: 34em;
 }
+/* la dictée : une case par note, sa correction dessous */
+.or-cases {
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(4px, 1vw, 10px);
+}
+.or-cases > span {
+  width: clamp(50px, 10vmin, 84px);
+  text-align: center;
+}
+.or-cases b {
+  display: grid;
+  place-content: center;
+  height: clamp(50px, 9vmin, 76px);
+  border-radius: 14px;
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: clamp(1rem, 2.6vmin, 1.375rem);
+  line-height: 1.05;
+}
+.or-cases small {
+  display: block;
+  min-height: 1.5em;
+  color: var(--ok);
+  font-size: clamp(0.9375rem, 2.4vmin, 1.25rem);
+  font-weight: 700;
+  line-height: 1.5;
+}
+.or-cases .ici b {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.or-cases .donnee b {
+  color: var(--r);
+}
+.or-cases .ok b {
+  background: var(--ok);
+  color: #fff;
+}
+.or-cases .ko b {
+  background: var(--ko);
+  color: #fff;
+}
+.or-cases .sonne b {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.or-cases .i {
+  height: clamp(50px, 9vmin, 76px);
+}
+.or-reussite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  color: var(--ok);
+  font-weight: 700;
+}
+.or-reussite .b {
+  color: var(--ink);
+}
 .or-boutons {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
-  width: min(100%, 520px);
+  width: min(100%, 640px);
 }
 .or-boutons .b {
   flex: 1 1 140px;
@@ -104,6 +176,53 @@
   margin-top: 6px;
 }
 
+@media (max-width: 600px), (max-height: 520px) {
+  /* le bouton du niveau prend la place du titre */
+  .joue:has(.exo-oreille) h1,
+  .or-titre {
+    display: none;
+  }
+  .exo-oreille {
+    position: relative;
+  }
+  .or-resume.b {
+    display: block;
+    flex: none;
+    align-self: center;
+    min-height: 44px;
+    margin-top: 4px;
+    color: var(--mut);
+  }
+  .or-resume::after {
+    content: ' ▾';
+  }
+  .or-reglages:not(.ouvert) {
+    display: none;
+  }
+  .or-reglages.ouvert {
+    position: absolute;
+    top: 52px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    padding: 14px;
+    border-radius: 22px;
+    background: #fff;
+    box-shadow: 0 6px 24px #0005;
+  }
+  .or-boutons {
+    gap: 8px;
+  }
+  .or-boutons .b {
+    flex-basis: 100px;
+    padding: 0 8px;
+    font-size: 0.9375rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
+}
 /* petit téléphone, ou téléphone couché : l'essentiel d'abord */
 @media (max-height: 700px) {
   .or-milieu .or-detail:not(.or-defi) {
@@ -114,23 +233,27 @@
   .or-detail.or-defi {
     display: none;
   }
+  .or-resume.b {
+    position: absolute;
+    top: -50px;
+    left: 64px;
+    margin: 0;
+  }
+  .or-reglages.ouvert {
+    top: 0;
+  }
   .or-chiffres {
     position: absolute;
-    top: calc(env(safe-area-inset-top) + 16px);
-    left: 50%;
-    transform: translateX(-50%);
-    gap: 20px;
+    top: 6px;
+    left: calc(env(safe-area-inset-left) + 16px);
+    flex-direction: column;
+    gap: 2px;
+    text-align: left;
   }
   .or-chiffres b {
     display: inline;
     margin-right: 6px;
     font-size: 1.125rem;
-  }
-  .or-reglages {
-    padding: 0 12px;
-  }
-  .or-reglages .seg {
-    padding: 2px;
   }
   .or-milieu {
     padding: 0 16px;
