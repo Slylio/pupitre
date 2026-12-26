@@ -99,7 +99,8 @@
     return pdfm;
   };
   async function pages(buf, type) {
-    // rend une liste de fonctions largeur -> canvas
+    // rend(i, L, cadre) : la page i sur un canvas large de L pixels ; `cadre` : la part de la page à dessiner
+    const ENTIER = { x: 0, y: 0, l: 1, h: 1 };
     const toile = (w, h) => {
       const c = document.createElement('canvas'),
         k = Math.min(1, Math.sqrt(16e6 / (w * h))); // Safari refuse les canvas de plus de 16,7 millions de pixels
@@ -124,11 +125,12 @@
         fin() {
           URL.revokeObjectURL(u);
         },
-        rend: async (_, L) => {
-          const k = L / im.naturalWidth,
-            [c, x] = toile(L, im.naturalHeight * k);
+        rend: async (_, L, z = ENTIER) => {
+          const l = im.naturalWidth * z.l,
+            h = im.naturalHeight * z.h,
+            [c, x] = toile(L, (h * L) / l);
           x.imageSmoothingQuality = 'high';
-          x.drawImage(im, 0, 0, c.width, c.height);
+          x.drawImage(im, im.naturalWidth * z.x, im.naturalHeight * z.y, l, h, 0, 0, c.width, c.height);
           return c;
         },
       };
@@ -153,11 +155,12 @@
       fin() {
         d.loadingTask?.destroy?.();
       },
-      rend: async (i, L) => {
+      rend: async (i, L, z = ENTIER) => {
         const p = await d.getPage(i + 1),
           u = p.getViewport({ scale: 1 }),
-          [c, x] = toile(L, (u.height * L) / u.width),
-          v = p.getViewport({ scale: c.width / u.width });
+          [c, x] = toile(L, (u.height * z.h * L) / (u.width * z.l)),
+          scale = c.width / (u.width * z.l),
+          v = p.getViewport({ scale, offsetX: -z.x * u.width * scale, offsetY: -z.y * u.height * scale });
         await p.render({ canvasContext: x, viewport: v, canvas: c }).promise;
         p.cleanup();
         return c;
@@ -714,65 +717,13 @@
     }
     throw Error('Action inconnue.');
   };
+  /** Le PDF ou l'image d'origine : { n, rend, fin }, ou null s'il n'y en a pas. */
   API.original = async id => {
-    const o = document.getElementById('orig'),
-      z = o.lastElementChild;
-    o.fermer?.();
-    let ouvert = true,
-      P,
-      guet,
-      suite = Promise.resolve();
-    o.hidden = false;
-    o.scrollTop = 0;
-    o.fermer = o.firstElementChild.onclick = () => {
-      ouvert = false;
-      o.hidden = true;
-      o.fermer = null;
-      guet?.disconnect();
-      z.querySelectorAll('canvas').forEach(jette);
-      z.replaceChildren();
-      suite.finally(() => P?.fin());
-    };
-    try {
-      const m = await lit(id);
-      P = await pages(await data(id + ':src'), m.type);
-      if (!ouvert) return void P.fin();
-      // seules les pages proches de l'écran sont dessinées, les autres rendent leur mémoire
-      const montre = async (e, i) => {
-        if (!ouvert || !e.proche || e.firstChild) return;
-        const c = await P.rend(i, 1400);
-        if (!ouvert || !e.proche) return jette(c);
-        e.append(c);
-        e.style.minHeight = '';
-      };
-      guet = new IntersectionObserver(
-        L => {
-          for (const { target: e, isIntersecting } of L) {
-            e.proche = isIntersecting;
-            if (isIntersecting)
-              suite = suite.then(() => montre(e, e.rang)).catch(x => ouvert && console.error(x));
-            else if (e.firstChild) {
-              e.style.minHeight = e.offsetHeight + 'px';
-              jette(e.firstChild);
-              e.replaceChildren();
-            }
-          }
-        },
-        { root: o, rootMargin: '100% 0px' },
-      );
-      for (let i = 0; i < P.n; i++) {
-        const e = document.createElement('div');
-        e.rang = i;
-        e.style.minHeight = '120vw';
-        z.append(e);
-        guet.observe(e);
-      }
-    } catch (e) {
-      if (!ouvert) return;
-      o.fermer();
-      PUPITRE.toast(e.message);
-    }
+    const m = await lit(id),
+      src = await data(id + ':src');
+    return src ? pages(src, m.type) : null;
   };
+  API.jette = jette;
 
   // ---------- Sauvegarde ----------
   const CRC = Uint32Array.from({ length: 256 }, (_, n) => {

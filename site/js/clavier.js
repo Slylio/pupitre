@@ -39,11 +39,14 @@ export function dessineClavier() {
     if (bas > 36) bas -= 12;
     else haut += 12;
   }
-  bas = Math.max(21, bas);
-  haut = Math.min(108, haut);
-  touches = {};
-  places = {};
   allumees = [];
+  ({ touches, places } = poseTouches($('keys'), Math.max(21, bas), Math.min(108, haut)));
+}
+
+/** Pose les touches de `bas` à `haut` dans `conteneur`. Rend l'élément et la place de chacune. */
+export function poseTouches(conteneur, bas, haut) {
+  const touches = {},
+    places = {};
   let blanches = 0;
   for (let k = bas; k <= haut; k++) if (!NOIRES.includes(k % 12)) blanches++;
   const w = 100 / blanches,
@@ -60,7 +63,8 @@ export function dessineClavier() {
     touches[k] = e;
     elements.push(e);
   }
-  $('keys').replaceChildren(...elements);
+  conteneur.replaceChildren(...elements);
+  return { touches, places };
 }
 
 /** Allume exactement ces notes, à la couleur de leur main. */

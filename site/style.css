@@ -517,7 +517,7 @@ input {
   flex: none;
   touch-action: none;
 }
-#keys b {
+:is(#keys, .touches) b {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -527,14 +527,14 @@ input {
     inset -1px 0 #bfb0b5,
     inset 0 -5px #d9ced1;
 }
-#keys b.k {
+:is(#keys, .touches) b.k {
   bottom: 37%;
   background: linear-gradient(#3a2d32, #171013);
   box-shadow: inset 0 -6px #000;
   z-index: 1;
 }
 /* le nom se lit au-dessus de la touche : dessus, il ne tiendrait pas sur les noires */
-#keys b[data-nom]:not([data-nom=''])::before {
+:is(#keys, .touches) b[data-nom]:not([data-nom=''])::before {
   content: attr(data-nom);
   position: absolute;
   bottom: calc(100% + 6px);
@@ -549,23 +549,23 @@ input {
   line-height: 1.35;
   z-index: 2;
 }
-#keys b.r {
+:is(#keys, .touches) b.r {
   --t: var(--r);
 }
-#keys b.l {
+:is(#keys, .touches) b.l {
   --t: var(--l);
 }
-#keys b.o {
+:is(#keys, .touches) b.o {
   --t: #75656b;
 }
-#keys b.ok,
-#keys b.fl {
+:is(#keys, .touches) b.ok,
+:is(#keys, .touches) b.fl {
   --t: var(--ok);
 }
-#keys b.ko {
+:is(#keys, .touches) b.ko {
   --t: #e8112d;
 }
-#keys b:is(.r, .l, .o, .ok, .fl, .ko) {
+:is(#keys, .touches) b:is(.r, .l, .o, .ok, .fl, .ko) {
   background: var(--t);
   box-shadow:
     inset 0 -5px #0004,
@@ -573,7 +573,7 @@ input {
     0 0 22px 4px var(--t);
   z-index: 1;
 }
-#keys b.k:is(.r, .l, .o, .ok, .fl, .ko) {
+:is(#keys, .touches) b.k:is(.r, .l, .o, .ok, .fl, .ko) {
   z-index: 2;
 }
 
@@ -1409,29 +1409,6 @@ input[type='range'] {
   height: 24px;
   vertical-align: -5px;
 }
-#orig {
-  position: fixed;
-  inset: 0;
-  z-index: 15;
-  background: #3b3034;
-  overflow: auto;
-  padding: calc(70px + env(safe-area-inset-top)) 12px 30px;
-}
-#orig > .b {
-  position: fixed;
-  top: max(12px, env(safe-area-inset-top));
-  right: 14px;
-  z-index: 1;
-}
-#orig canvas,
-#orig img {
-  display: block;
-  width: 100%;
-  max-width: 900px;
-  margin: 0 auto 12px;
-  background: #fff;
-}
-
 #nouv {
   margin: 0 0 16px;
   padding-left: 20px;

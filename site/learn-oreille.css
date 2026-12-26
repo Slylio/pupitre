@@ -1,0 +1,149 @@
+/* Exercice « Oreille » */
+.or-reglages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 12px;
+  padding: 6px 12px;
+}
+.or-milieu {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 2.4vh, 26px);
+  padding: 8px 16px;
+  text-align: center;
+}
+.or-chiffres {
+  display: flex;
+  gap: clamp(20px, 6vw, 56px);
+  color: var(--mut);
+  font-size: 0.9375rem;
+}
+.or-chiffres b {
+  display: block;
+  color: var(--ink);
+  font-size: clamp(1.375rem, 4vh, 2rem);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.or-consigne {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* deux lignes au plus : les boutons ne bougent pas quand le texte change */
+  min-height: 2.6em;
+  padding: 0 24px;
+  border-radius: 26px;
+  font-size: clamp(1.25rem, 4.4vmin, 2.125rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.or-atoi {
+  background: var(--ink);
+  color: #fff;
+}
+.or-juste {
+  color: var(--ok);
+}
+.or-faux {
+  color: var(--ko);
+}
+.or-detail {
+  color: var(--mut);
+  max-width: 34em;
+}
+.or-boutons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  width: min(100%, 520px);
+}
+.or-boutons .b {
+  flex: 1 1 140px;
+  min-height: 60px;
+  border-radius: 30px;
+  font-size: 1.0625rem;
+}
+.exo-oreille .touches {
+  height: clamp(110px, 32%, 300px);
+  /* au-delà, les touches deviennent plus larges que hautes */
+  width: min(100%, 900px);
+  align-self: center;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.or-notes {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+.or-notes li {
+  display: grid;
+  grid-template-columns: 5em 1fr 5.5em;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+}
+.or-notes .bar {
+  height: 10px;
+  border-radius: 5px;
+}
+.or-notes li > :last-child {
+  color: var(--mut);
+  text-align: right;
+}
+.or-fin {
+  margin-top: 12px;
+}
+.or-confusion {
+  font-weight: 600;
+  margin-top: 6px;
+}
+
+/* petit téléphone, ou téléphone couché : l'essentiel d'abord */
+@media (max-height: 700px) {
+  .or-milieu .or-detail:not(.or-defi) {
+    display: none;
+  }
+}
+@media (max-height: 520px) {
+  .or-detail.or-defi {
+    display: none;
+  }
+  .or-chiffres {
+    position: absolute;
+    top: calc(env(safe-area-inset-top) + 16px);
+    left: 50%;
+    transform: translateX(-50%);
+    gap: 20px;
+  }
+  .or-chiffres b {
+    display: inline;
+    margin-right: 6px;
+    font-size: 1.125rem;
+  }
+  .or-reglages {
+    padding: 0 12px;
+  }
+  .or-reglages .seg {
+    padding: 2px;
+  }
+  .or-milieu {
+    padding: 0 16px;
+    gap: 10px;
+  }
+  .or-consigne {
+    min-height: 1.6em;
+  }
+  .or-boutons .b {
+    min-height: 48px;
+  }
+  .exo-oreille .touches {
+    width: 100%;
+    margin-top: 30px;
+  }
+}

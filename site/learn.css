@@ -1,0 +1,106 @@
+/* Partie Learn : base commune. Le style propre à un exercice est dans learn-<id>.css. */
+.rubriques {
+  display: flex;
+  background: var(--soft);
+  border-radius: 26px;
+  padding: 4px;
+}
+.rubriques button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 22px;
+  font-weight: 600;
+  color: var(--mut);
+}
+.rubriques [aria-current='page'] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 4px #0003;
+}
+#learn {
+  height: 100%;
+  overflow: auto;
+  padding: env(safe-area-inset-top) max(20px, calc((100% - 1160px) / 2)) 40px;
+}
+#learn > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 0 14px;
+}
+#learn h1 {
+  font-size: 28px;
+  letter-spacing: -0.02em;
+}
+#exercices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+.exercice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 22px;
+  border-radius: 22px;
+  background: var(--soft);
+  text-align: left;
+}
+.exercice svg {
+  width: 40px;
+  height: 40px;
+  color: var(--ac);
+  margin-bottom: 6px;
+}
+.exercice b {
+  font-size: 1.25rem;
+}
+.exercice span,
+.exercice small {
+  color: var(--mut);
+}
+
+/* un exercice en cours prend tout l'écran */
+#learn.joue {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) 0 0;
+}
+#learn.joue > header {
+  flex: none;
+  padding: 4px 12px;
+}
+#learn.joue h1 {
+  font-size: 1.125rem;
+}
+#learn.joue .outils {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+#exo {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.touches {
+  position: relative;
+  flex: none;
+  height: clamp(110px, 30%, 230px);
+  /* le nom d'une touche s'écrit au-dessus d'elle */
+  margin-top: 40px;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--stage);
+  touch-action: none;
+}
+/* une touche blanche allumée ne cache pas ses voisines noires */
+#learn .touches b.k {
+  z-index: 2;
+}

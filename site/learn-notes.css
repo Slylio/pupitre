@@ -1,0 +1,269 @@
+/* Lecture de notes */
+.reglettes,
+.chiffres {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  padding: 4px 12px;
+}
+.chiffres {
+  gap: 32px;
+  padding-top: 10px;
+}
+.chiffres span {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.chiffres b {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 1.4em;
+  text-align: right;
+}
+.chiffres small {
+  font-size: 0.9375rem;
+  color: var(--mut);
+}
+.consigne {
+  flex: none;
+  display: grid;
+  place-content: center;
+  /* deux lignes réservées : la portée ne bouge pas quand le texte change */
+  min-height: 2.9em;
+  padding: 0 16px;
+  font-size: 1.125rem;
+  text-align: center;
+  text-wrap: balance;
+}
+.consigne.neuf {
+  color: var(--r);
+  font-weight: 600;
+}
+
+.zone-portee {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  align-items: center;
+}
+/* les lignes et la file occupent la même case, centrées de la même façon */
+.zone-portee > :not(.reprise) {
+  grid-area: 1 / 1;
+}
+.exo-notes svg,
+.ligne-bilan svg {
+  stroke: none;
+  fill: currentColor;
+}
+.portee {
+  width: 100%;
+}
+.couloir {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  display: grid;
+  align-items: center;
+}
+.couloir > div {
+  position: absolute;
+  left: 0;
+  color: #7d6a71;
+  will-change: transform;
+}
+.couloir svg {
+  width: 100%;
+  height: 100%;
+}
+.couloir .fond {
+  fill: none;
+}
+.couloir text {
+  display: none;
+  font: 700 1.5px system-ui;
+  /* un liseré blanc : le nom se lit par-dessus les lignes */
+  stroke: #fff;
+  stroke-width: 0.5px;
+  paint-order: stroke;
+}
+.couloir .visee {
+  color: var(--ink);
+}
+.couloir .visee .fond {
+  fill: #a3163b14;
+}
+.couloir .neuve {
+  color: var(--r);
+}
+.couloir .juste {
+  color: var(--ok);
+  opacity: 0;
+  transition: opacity 0.4s 0.35s;
+}
+.couloir :is(.faux, .manquee) {
+  color: var(--ko);
+}
+.couloir .juste.faux {
+  color: var(--ok);
+}
+.couloir :is(.neuve, .juste, .faux, .manquee) text {
+  display: inline;
+}
+.reprise {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: #ffffffb3;
+}
+.reprise .b {
+  min-height: 60px;
+  padding: 0 30px;
+  border-radius: 30px;
+  font-size: 1.25rem;
+}
+
+.claviers {
+  flex: none;
+  height: clamp(130px, 27%, 270px);
+  display: flex;
+  flex-direction: column;
+}
+.claviers.double {
+  height: clamp(220px, 40%, 330px);
+}
+.claviers .touches {
+  flex: 1;
+  height: auto;
+}
+.claviers.double .touches + .touches {
+  margin-top: 34px;
+}
+.claviers.double .touches::before {
+  content: attr(data-cle);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 12px;
+  font-size: 0.8125rem;
+  color: var(--mut);
+}
+/* le nom de la touche fausse s'écrit sur elle : au-dessus, il cacherait celui de sa voisine */
+#learn .touches b.ko[data-nom]:not([data-nom=''])::before {
+  bottom: 30px;
+  box-shadow: 0 0 0 2px #fff;
+}
+#learn .touches b.k.ko[data-nom]:not([data-nom=''])::before {
+  bottom: 12px;
+}
+/* repère du do central */
+.exo-notes .touches b[data-k='60']::after {
+  content: '';
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--ac);
+}
+
+.choix-niveau {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--soft);
+  text-align: left;
+}
+.choix-niveau[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--ac);
+}
+.choix-niveau b,
+.choix-niveau span {
+  display: block;
+}
+.choix-niveau span {
+  color: var(--mut);
+}
+.revoir {
+  margin: 6px 0 12px;
+  font-weight: 600;
+}
+.ligne-bilan {
+  margin-bottom: 14px;
+}
+.ligne-bilan .faux {
+  color: var(--ko);
+}
+.mesures {
+  display: flex;
+  /* même découpage que le dessin : 4,4 interlignes pour la clé et pour chaque note */
+  padding-left: calc(100% / 7);
+}
+.mesures > span {
+  flex: 0 0 calc(100% / 6);
+  /* la note est à 0,6 de sa case */
+  transform: translateX(10%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.3;
+}
+.mesures span span {
+  white-space: nowrap;
+}
+.mesures small {
+  color: var(--mut);
+}
+
+@media (max-width: 599px) {
+  .reglettes {
+    gap: 8px;
+  }
+  .exo-notes .seg button {
+    padding: 0 11px;
+  }
+  .chiffres {
+    gap: 16px;
+    padding-top: 6px;
+  }
+  .chiffres small {
+    font-size: 0.8125rem;
+  }
+  .consigne {
+    font-size: 1rem;
+  }
+  .mesures {
+    font-size: 0.8125rem;
+  }
+}
+/* téléphone couché */
+@media (max-height: 500px) {
+  /* les réglages prennent la place du titre */
+  #learn:has(.exo-notes) h1 {
+    visibility: hidden;
+  }
+  .reglettes {
+    align-self: center;
+    margin-top: -56px;
+  }
+  .chiffres {
+    display: none;
+  }
+  .consigne {
+    min-height: 1.5em;
+    font-size: 0.9375rem;
+  }
+  .claviers {
+    height: 34%;
+  }
+  .claviers .touches {
+    margin-top: 26px;
+  }
+}

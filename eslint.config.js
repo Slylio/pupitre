@@ -20,7 +20,7 @@ export default [
     rules: { 'no-empty': ['error', { allowEmptyCatch: true }] },
   },
   {
-    files: ['site/js/*.js', 'site/ecoute.js', 'site/ecoute-arbres.js'],
+    files: ['site/js/**/*.js', 'site/ecoute.js', 'site/ecoute-arbres.js'],
     languageOptions: {
       sourceType: 'module',
       globals: { ...globals.browser, opensheetmusicdisplay: 'readonly', JSZip: 'readonly' },

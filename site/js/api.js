@@ -5,4 +5,7 @@ export function api(action, parametres = {}, corps = undefined) {
   const envoi = corps === undefined || corps instanceof Blob ? corps : JSON.stringify(corps);
   return window.API(action == 'liste' || action == 'partition' ? 'GET' : 'POST', action, parametres, envoi);
 }
-export const montreOriginal = id => window.API.original(id);
+/** Le PDF ou l'image d'origine d'un morceau, page par page, ou null. */
+export const original = id => window.API.original(id);
+/** Rend tout de suite la mémoire d'un canvas. */
+export const jette = canvas => window.API.jette(canvas);

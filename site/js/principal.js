@@ -6,6 +6,8 @@ import * as lecteur from './lecteur.js';
 import { boite, ouverte } from './dialogue.js';
 import { montreReglages } from './reglages.js';
 import { prepareBoucle } from './boucle.js';
+import { lire } from './lire.js';
+import { montreLearn } from './learn/ecran.js';
 
 // ---------- Commandes du lecteur ----------
 $('go').onclick = lecteur.basculeJeu;
@@ -29,6 +31,12 @@ $('pg').onclick = () => {
 };
 $('ecouter').onclick = lecteur.basculeEcoute;
 $('set').onclick = montreReglages;
+$('versLire').onclick = () => {
+  if (!etat.morceau) return;
+  lecteur.interrompt();
+  lire(etat.morceau, lecteur.relance);
+};
+$('versLearn').onclick = montreLearn;
 $('ret').onclick = () => {
   lecteur.fermer();
   bibliotheque.maj();

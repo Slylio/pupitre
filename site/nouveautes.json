@@ -1,8 +1,10 @@
 {
-  "id": "10",
+  "id": "11",
   "points": [
-    "Les partitions converties ont un meilleur rythme : quand une note tenue et des notes qui bougent se superposent, la mesure n'est plus décalée.",
-    "Moins de notes à rejouer par erreur : davantage de liaisons de tenue sont reconnues.",
-    "Pour en profiter sur un morceau déjà converti, ouvre son menu et choisis « Refaire la conversion »."
+    "Nouvelle partie Learn, en haut de l'écran d'accueil.",
+    "Lecture de notes : clé de sol, clé de fa ou les deux. Les notes défilent sans fin et accélèrent quand tu réponds juste.",
+    "Oreille : trouve la note entendue, avec un do de repère ou sans.",
+    "Tu réponds à l'écran ou sur ton vrai piano, au micro.",
+    "Bouton « Lire » : ta partition en pleine page, sans curseur. Touche les bords pour tourner."
   ]
 }

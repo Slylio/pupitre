@@ -7,7 +7,8 @@ dlg.addEventListener('click', e => {
 });
 
 export const ferme = () => dlg.close();
-export const ouverte = () => dlg.open;
+/** Une boîte, ou la lecture en pleine page, couvre-t-elle l'écran ? */
+export const ouverte = () => !!document.querySelector('dialog[open]');
 
 export function boite(titre, fermer, ...contenu) {
   dlg.replaceChildren(

@@ -1,7 +1,8 @@
 // La bibliothèque : dossiers, morceaux, ajout, déplacement, recherche.
 import { $, creer, icone, memoire, partage, presse, toast } from './util.js';
-import { api, montreOriginal } from './api.js';
+import { api } from './api.js';
 import { boite, ferme, saisie } from './dialogue.js';
+import { lire, LIVRE } from './lire.js';
 
 const NIVEAUX = ['', 'Débutant', 'Intermédiaire', 'Avancé', 'Expert'],
   GLISSE = 'text/pupitre', // type des éléments glissés d'un dossier à l'autre
@@ -116,10 +117,12 @@ function ficheMorceau(chemin) {
       { className: 'i plus', onclick: () => menu(chemin, false, morceau(chemin).nom) },
       icone(POINTS),
     ),
+    page = creer('button', { className: 'lire', onclick: () => lire(morceau(chemin)) }, icone(LIVRE), 'Lire'),
     element = creer(
       'div',
       { className: 'c', draggable: true },
       creer('button', { onclick: () => touche(morceau(chemin)) }, image.element, nom, detail, barre.element),
+      page,
       favori,
       plus,
     );
@@ -135,6 +138,7 @@ function ficheMorceau(chemin) {
       element.classList.toggle('neuf', estNeuf(m));
       presse(favori, m.favori);
       favori.setAttribute('aria-label', 'Favori : ' + m.nom);
+      page.setAttribute('aria-label', 'Lire la partition : ' + m.nom);
       plus.setAttribute('aria-label', 'Actions pour ' + m.nom);
     },
   };
@@ -336,10 +340,6 @@ function menu(source, estDossier, nom) {
   }
   if (m?.source)
     lignes.push(
-      bouton("Voir l'original", () => {
-        ferme();
-        montreOriginal(source);
-      }),
       bouton(
         'Refaire la conversion',
         puis(() => api('reconvertir', { source })),

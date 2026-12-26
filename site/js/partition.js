@@ -72,7 +72,7 @@ function tempos(doc) {
 }
 
 /** Retire les fins de volta sans début, que la lecture d'un PDF laisse parfois : OSMD sauterait la mesure. */
-function nettoieVoltas(doc) {
+export function nettoieVoltas(doc) {
   let change = false;
   for (const partie of doc.querySelectorAll('part')) {
     let ouverte = null;

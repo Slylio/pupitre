@@ -16,6 +16,12 @@ let sortie = null,
 const sons = {},
   jouees = []; // dernières notes sorties du haut-parleur : {k, at}
 
+export let pianoPret = Promise.resolve(); // résolue quand tous les échantillons sont là
+/** Vrai si les notes de `bas` à `haut` ont un échantillon proche : aucune ne sonnera avec le son de secours. */
+export function pianoCouvre(bas, haut) {
+  for (let k = bas; k <= haut; k++) if (!Object.keys(sons).some(r => Math.abs(r - k) < 7)) return false;
+  return true;
+}
 export const quandCoupure = f => (surCoupure = f);
 
 /** iOS : « play-and-record » pendant l'écoute au micro, « playback » pour jouer même en silencieux. */
@@ -33,7 +39,7 @@ export async function reveille(delai = DELAI_REPRISE) {
     sortie = ac.createDynamicsCompressor();
     sortie.connect(ac.destination);
     ac.onstatechange = surveille;
-    chargePiano();
+    pianoPret = chargePiano();
   }
   if (ac.state == 'running') return;
   await Promise.race([ac.resume(), new Promise(r => setTimeout(r, delai))]);

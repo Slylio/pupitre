@@ -1,0 +1,135 @@
+/* Lecture en pleine page (js/lire.js) et ses deux entrées */
+.lire {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 14px 0 11px;
+  border-radius: 22px;
+  font-weight: 600;
+  flex: none;
+}
+.lire svg {
+  width: 22px;
+  height: 22px;
+}
+.c .lire {
+  position: absolute;
+  left: 8px;
+  top: 98px;
+  background: #fffffff5;
+  color: var(--ac);
+  box-shadow: 0 1px 5px #24131940;
+}
+#versLire {
+  background: var(--soft);
+  margin: 0 4px 0 10px;
+}
+@media (max-width: 600px) {
+  .c .lire {
+    top: 68px;
+  }
+  #versLire {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    background: none;
+    margin: 0;
+  }
+  #versLire span {
+    display: none;
+  }
+}
+
+#lire {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  overflow: hidden;
+  touch-action: none;
+  outline: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+#feuilles {
+  display: flex;
+  height: 100%;
+}
+.feuille {
+  flex: 1;
+  position: relative;
+}
+/* « contain » : pendant une rotation, l'ancien dessin reste entier jusqu'au nouveau */
+.feuille > * {
+  position: absolute;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+/* le style des icônes ne vaut pas pour la gravure */
+.feuille svg {
+  fill: #000;
+  stroke: none;
+  stroke-width: 1;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+.feuille > p {
+  position: static;
+  padding: 40vh 24px 0;
+  text-align: center;
+  color: var(--mut);
+}
+#attente {
+  position: absolute;
+  inset: 45% 0 auto;
+  text-align: center;
+  color: var(--mut);
+}
+#barre {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  inset-inline: 0;
+  margin: auto;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 20px 6px 6px;
+  border-radius: 30px;
+  background: var(--ink);
+  color: #fff;
+  box-shadow: 0 4px 18px #0004;
+}
+#barre .b {
+  width: auto;
+  margin: 0;
+  flex: none;
+  background: #fff;
+  color: var(--ink);
+}
+#barre strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#barre span {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+#barre span:empty {
+  display: none;
+}
+/* gravure hors de vue, mais mesurable */
+#presse {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  visibility: hidden;
+}

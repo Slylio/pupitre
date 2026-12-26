@@ -23,6 +23,9 @@ Au premier lancement, il télécharge 225 Mo ; ensuite, il marche sans internet.
 - `site/js/notes.js` : à quelle étape compte chaque note jouée, et lesquelles sont fausses
 - `site/js/essai.js` : écran « Tester le micro » (Réglages > Micro > Tester) : niveau, dernière note reconnue, et
   enregistrement de 20 s à envoyer (`micro.wav` et `micro.json` : notes, bruit de fond, réglages du micro)
+- `site/js/lire.js` : partition en pleine page, sans repères : le PDF d'origine, sinon une gravure
+- `site/js/learn/` : partie Learn. `ecran.js` liste les exercices et dit comment en ajouter un ; `reponse.js` écoute
+  l'écran, le micro ou un clavier MIDI ; `progres.js` retient ce que l'élève sait
 - `site/stock.js` : données gardées sur l'appareil (IndexedDB), file de conversion, sauvegarde
 - `site/installe.js`, `outils/sw.modele.js` : installation et mode hors ligne
 - `site/conv/`, `outils/python/` : lecture des PDF (homr dans Pyodide, modèles dans ONNX Runtime Web)

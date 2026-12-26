@@ -15,12 +15,19 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Pupitre" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="learn.css" />
+    <link rel="stylesheet" href="lire.css" />
+    <link rel="stylesheet" href="learn-notes.css" />
+    <link rel="stylesheet" href="learn-oreille.css" />
   </head>
   <body>
     <div id="haut"></div>
     <main id="bib">
       <header>
         <h1>Pupitre</h1>
+        <nav class="rubriques" aria-label="Rubriques">
+          <button aria-current="page">Partitions</button><button id="versLearn">Learn</button>
+        </nav>
         <input
           id="q"
           type="search"
@@ -52,6 +59,14 @@
         <h1 id="ttl"></h1>
         <span id="niv" class="niv" hidden aria-hidden="true"><i></i></span>
         <span id="nm"></span>
+        <button class="lire" id="versLire" aria-label="Lire la partition">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M12 6.500C10 5 7 4.500 3 4.500v14c4 0 7 .5 9 2 2-1.500 5-2 9-2v-14c-4 0-7 .5-9 2zM12 6.500v14"
+            />
+          </svg>
+          <span>Lire</span>
+        </button>
         <button class="i" id="plein" aria-label="Plein écran" aria-pressed="false" hidden>
           <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
         </button>
@@ -148,11 +163,17 @@
         </div>
       </div>
     </main>
+    <main id="learn" hidden></main>
     <section id="inst" hidden></section>
-    <div id="orig" hidden>
-      <button class="b p">Fermer</button>
-      <div></div>
-    </div>
+    <dialog id="lire" autofocus>
+      <div id="feuilles"></div>
+      <p id="attente">Ouverture…</p>
+      <div id="barre">
+        <button class="b">Fermer</button>
+        <strong></strong>
+        <span></span>
+      </div>
+    </dialog>
     <dialog id="dlg" aria-labelledby="dlgt"></dialog>
     <div id="toast" role="status"></div>
     <script src="vendor/jszip.min.js"></script>

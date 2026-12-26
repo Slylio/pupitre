@@ -16,12 +16,14 @@ export let source = '';
 
 /**
  * `note(k)` : note certaine (MIDI ou écran). `son(bloc, tFin)` : son brut du micro.
- * `perte()` : le micro s'est arrêté tout seul.
+ * `perte()` : le micro s'est arrêté tout seul. Rend de quoi remettre ce qui écoutait avant.
  */
 export function quandJoue({ note, son, perte }) {
+  const avant = { note: surNote, son: surSon, perte: surPerte };
   surNote = note;
   surSon = son;
   surPerte = perte;
+  return () => quandJoue(avant);
 }
 
 /**
@@ -55,7 +57,11 @@ export async function brancher(encoreUtile, insiste) {
     return;
   }
   try {
-    const rend = await ouvreMicro({ recoit: surSon, perte: surPerte, utile: encoreUtile });
+    const rend = await ouvreMicro({
+      recoit: (bloc, t) => surSon(bloc, t),
+      perte: () => surPerte(),
+      utile: encoreUtile,
+    });
     if (!rend) return;
     rendMicro = rend;
     source = 'Micro';

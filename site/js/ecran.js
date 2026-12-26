@@ -41,6 +41,27 @@ export function ouvreEcran() {
   );
 }
 
+/** Garde l'écran allumé, même après un passage en arrière-plan. Rend de quoi le laisser s'éteindre. */
+export function gardeAllume() {
+  let veille = null,
+    fini = false;
+  async function demande() {
+    if (fini || document.hidden) return;
+    try {
+      const v = await navigator.wakeLock?.request('screen');
+      if (fini) v?.release();
+      else veille = v;
+    } catch {}
+  }
+  document.addEventListener('visibilitychange', demande);
+  demande();
+  return () => {
+    fini = true;
+    document.removeEventListener('visibilitychange', demande);
+    veille?.release();
+  };
+}
+
 const bouton = $('plein');
 function montreBouton() {
   bouton.hidden = !possible();
